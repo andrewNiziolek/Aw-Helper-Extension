@@ -21,13 +21,7 @@ const ID_TO_CONFIG = {
   'bigcommerce': 'bigCommerce',
   'lightspeed': 'lightspeed',
   'squarespace': 'squarespace',
-  'wix': 'wix',
-  'idosell': 'idoSell',
-  'plentymarkets': 'plentymarkets',
-  'commandersact': 'commandersAct',
-  'adform': 'adform',
-  'floodlight': 'floodlight',
-  'zaraz': 'zaraz'
+  'wix': 'wix'
 };
 
 // Escape page-derived strings before they go into innerHTML

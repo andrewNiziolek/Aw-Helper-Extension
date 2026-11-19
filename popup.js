@@ -30,13 +30,7 @@ const ID_TO_CONFIG = {
   'bigcommerce': 'bigCommerce',
   'lightspeed': 'lightspeed',
   'squarespace': 'squarespace',
-  'wix': 'wix',
-  'idosell': 'idoSell',
-  'plentymarkets': 'plentymarkets',
-  'commandersact': 'commandersAct',
-  'adform': 'adform',
-  'floodlight': 'floodlight',
-  'zaraz': 'zaraz'
+  'wix': 'wix'
 };
 
 const EASE_RANK  = { chipEasy: 0, chipModerate: 1, chipDifficult: 2 };
@@ -138,7 +132,7 @@ function renderTechSummary(items) {
     else if (it.id === "gtm" && it.label && it.label !== "GTM Found") {
       tooltip = it.label;
     }
-    // 3. Platforms: variant / ID (e.g. Shopware 6, Floodlight DC ID)
+    // 3. Platforms: variant / ID (e.g. Shopware 6)
     else if (it.meta?.variant || it.meta?.detail) {
       tooltip = [it.meta.variant, it.meta.detail].filter(Boolean).join(" · ");
     }
@@ -155,7 +149,8 @@ function renderTechSummary(items) {
       </div>`
       : "";
 
-    const chip = `<span class="chip ${chipClass} ${tipClass}" id="${configKey}Chip" ${tipAttr}>${escapeHTML(chipText)}</span>`;
+    const varAttr = it.meta?.variant ? `data-awh-variant="${escapeHTML(it.meta.variant)}"` : ""; // picks variant doc link (chipLinks.js)
+    const chip = `<span class="chip ${chipClass} ${tipClass}" id="${configKey}Chip" ${tipAttr} ${varAttr}>${escapeHTML(chipText)}</span>`;
 
     return `
       <div class="glanceRow${subRow ? " has-sub" : ""}" id="${configKey}Display">

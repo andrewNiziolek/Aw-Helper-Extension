@@ -24,13 +24,7 @@ const ID_TO_CONFIG = {
   "bigcommerce":   "bigCommerce",
   "lightspeed":    "lightspeed",
   "squarespace":   "squarespace",
-  "wix":           "wix",
-  "idosell":       "idoSell",
-  "plentymarkets": "plentymarkets",
-  "commandersact": "commandersAct",
-  "adform":        "adform",
-  "floodlight":    "floodlight",
-  "zaraz":         "zaraz"
+  "wix":           "wix"
 };
 
 const EMPTY_GRACE_MS = 2500;
@@ -234,7 +228,8 @@ function renderTechReadout(items) {
       : "";
 
     const hasSub = subRow || detailRow || cookieDrop;
-    const chip = `<span class="chip ${chipClass}" id="${configKey}Chip">${escapeHTML(chipText)}</span>`;
+    const varAttr = it.meta?.variant ? ` data-awh-variant="${escapeHTML(it.meta.variant)}"` : ""; // picks variant doc link (chipLinks.js)
+    const chip = `<span class="chip ${chipClass}" id="${configKey}Chip"${varAttr}>${escapeHTML(chipText)}</span>`;
     return `
       <div class="dockRow${hasSub ? " has-sub" : ""}" id="${configKey}Display">
         <div class="dockRow__icon">${tech.svg}</div>

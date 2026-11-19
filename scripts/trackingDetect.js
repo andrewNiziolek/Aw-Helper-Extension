@@ -109,8 +109,9 @@
   //   inline    -> regex tested against inline JS <script> text (page globals aren't readable here);
   //                must look like code (an assignment), never a bare word a search page could echo
   // variants: first match refines the label (e.g. Shopware 5 / 6)
-  // detail:   { rx } on URLs -> first capture shown in Dock (e.g. Floodlight DC ID)
-  // exclude:  URLs matching these never count (e.g. Commanders Act's CMP host)
+  // detail:   { prefix, rx } on URLs -> first capture shown in Dock (e.g. a site/account ID)
+  // exclude:  URLs matching these never count (e.g. a vendor's separate CMP host)
+  // Only platforms with a published Awin integration guide belong here (help.awin.com/developers/docs)
   const PLATFORM_SIGNALS = [
     {
       id: "magento", label: "Magento",
@@ -156,36 +157,6 @@
     {
       id: "wix", label: "Wix",
       strong: { generator: /Wix\.com/i, urls: [/(?:^|\/\/)static\.parastorage\.com\//i, /(?:^|\/\/)static\.wixstatic\.com\//i] }
-    },
-    {
-      id: "idosell", label: "IdoSell",
-      strong: { generator: /IdoSell|IAI[\s-]?Shop/i, urls: [/(?:^|\/\/)[^/]*\.(?:idosell\.com|iai-shop\.com|iaisystem\.com)\//i] }
-    },
-    {
-      id: "plentymarkets", label: "Plentymarkets",
-      strong: { generator: /plentymarkets/i, urls: [/(?:^|\/\/)[^/]*plentymarkets[^/]*\//i, /\/plugin\/[^/]*\/(?:plentyShop|Ceres)[^/]*\//i], inline: /\b(?:window\.)?ceresStore\s*=/ }
-    },
-    {
-      id: "commandersact", label: "Commanders Act",
-      strong: { urls: [/(?:^|\/\/)cdn\.tagcommander\.com\//i, /(?:^|\/\/)[^/]*\.commander1\.com\//i] },
-      exclude: [/trustcommander/i],
-      detail:  { prefix: "Site ID: ", rx: /cdn\.tagcommander\.com\/(\d+)\//i }
-    },
-    {
-      id: "adform", label: "Adform",
-      strong: { urls: [/(?:^|\/\/)track\.adform\.net\//i, /adform\.net\/[^?]*trackpoint/i], inline: /\b(?:window\.)?_adftrack\s*=/ }
-    },
-    {
-      id: "floodlight", label: "DoubleClick Floodlight",
-      strong: {
-        urls:  [/(?:^|\/\/)[^/]*fls\.doubleclick\.net\//i, /(?:^|\/\/)ad\.doubleclick\.net\/activity;/i],
-        query: [/^https?:\/\/www\.googletagmanager\.com\/gtag\/js\?(?:[^#]*&)?id=DC-/i]
-      },
-      detail: { prefix: "Advertiser: ", rx: /[?&;]id=(DC-\d+)|[?&;]src=(\d+)/i }
-    },
-    {
-      id: "zaraz", label: "Cloudflare Zaraz",
-      strong: { urls: [/\/cdn-cgi\/zaraz\//i] }
     }
   ];
 
