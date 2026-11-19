@@ -41,6 +41,7 @@ let dockAwinTab  = null; // Awin UI tab + MID the Provider Area button acts on
 let dockAwinMID  = "";
 let dockSFMID    = ""; // MID published by the Salesforce tab (bootstrap.js -> background.js)
 let refreshSeq   = 0; // bumps on every refresh so stale async results get dropped
+let dockCookiesOpen = false; // Awin cookies dropdown stays open across re-renders
 
 // --- HELPERS ---
 function escapeHTML(str) {
@@ -68,6 +69,103 @@ function setSiteURL(text, isPlaceholder) {
   siteEl.style.fontStyle = isPlaceholder ? "italic" : "normal";
 }
 
+// --- Awin cookie indicator (mirrors popup.js) ---
+const AW_COOKIE_STALE_SEC = 86400; // flag click cookies older than 24h
+const AW_KIND_ORDER       = { click: 0, journey: 1, channel: 2 };
+const AW_COOKIE_SVG       = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5zM9.5 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM10 16a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM16.5 15a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM13 11.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"/></svg>`;
+
+function fmtAge(ts) {
+  if (!ts) return "";
+  const s = Math.max(0, Math.floor(Date.now() / 1000 - ts));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  return `${Math.floor(s / 86400)}d ago`;
+}
+
+function isAwStale(c){ return !!c.ts && Date.now() / 1000 - c.ts > AW_COOKIE_STALE_SEC; }
+
+// MID inside the value that matches neither the cookie name nor any MasterTag on the page
+function awMidMismatch(c, tagMids = []) {
+  const refs = [c.nameMid, ...tagMids].filter(Boolean);
+  return c.valueMid && refs.length && !refs.includes(c.valueMid) ? c.valueMid : "";
+}
+
+function sortAwCookies(cookies = []) {
+  return [...cookies].sort((a, b) => (AW_KIND_ORDER[a.kind] ?? 9) - (AW_KIND_ORDER[b.kind] ?? 9));
+}
+
+// Stale only when every timestamped click cookie is older than 24h
+function awCookieState(cookies = []) {
+  const timed = cookies.filter(c => c.kind === "click" && c.ts);
+  return timed.length && timed.every(isAwStale) ? "is-stale" : "is-fresh";
+}
+
+function awCookieBadge(cookies) {
+  return `<span class="awCookie tooltip ${awCookieState(cookies)}" data-tooltip="Awin cookies found!" tabindex="0" aria-label="Awin cookies found">${AW_COOKIE_SVG}</span>`;
+}
+
+// Dock deep-dive: collapsible list, one block per cookie
+function awCookieDropdown(cookies, tagMids) {
+  const state = awCookieState(cookies);
+
+  const blocks = sortAwCookies(cookies).map(c => {
+    const kv = [
+      dkKV("Type", escapeHTML(c.label)),
+      dkKV("Value", `<span class="awCookies__val" title="Click to copy">${escapeHTML(c.awc || c.raw || "(empty)")}</span>`)
+    ];
+    if (c.kind !== "channel") {
+      const status = isAwStale(c)
+        ? `<span class="dockState is-warn">Stale &gt;24h</span>`
+        : c.ts ? `<span class="dockState is-granted">Fresh</span>` : "Unknown";
+      kv.push(dkKV("Set", escapeHTML(fmtAge(c.ts) || "Unknown")));
+      kv.push(dkKV("Status", `${status}${c.sn ? " · Strictly necessary" : ""}`));
+    }
+    const mid = awMidMismatch(c, tagMids);
+    if (mid) kv.push(dkKV("MID", `<span class="dockState is-denied">⚠ ${escapeHTML(mid)} ≠ site MasterTag</span>`));
+
+    return `
+        <div class="awCookies__item">
+          <p class="awCookies__name">${escapeHTML(c.name)}<span class="awCookies__src">${escapeHTML(c.setBy)}</span></p>
+          ${kv.join("")}
+        </div>`;
+  }).join("");
+
+  return `
+      <details class="awCookies"${dockCookiesOpen ? " open" : ""}>
+        <summary class="awCookies__summary">
+          <span class="awCookies__title">Awin cookies</span>
+          <span class="awCookies__count">${cookies.length}</span>
+          <span class="awCookies__state ${state}">${state === "is-stale" ? "Stale" : "Fresh"}</span>
+          <span class="awCookies__icon" aria-hidden="true"></span>
+        </summary>
+        <div class="awCookies__body">${blocks}
+          <p class="dockNote">Server-set HttpOnly cookies (S2S) aren't visible here.</p>
+        </div>
+      </details>`;
+}
+
+// Delegated once on the container: open state + click-to-copy values
+function dkInitCookieDropdown() {
+  const container = document.getElementById("techContainer");
+  if (!container || container.dataset.awcBound) return;
+  container.dataset.awcBound = "true";
+
+  // toggle doesn't bubble, so listen in the capture phase
+  container.addEventListener("toggle", (e) => {
+    if (e.target?.classList?.contains("awCookies")) dockCookiesOpen = e.target.open;
+  }, true);
+
+  container.addEventListener("click", async (e) => {
+    const valEl = e.target.closest?.(".awCookies__val");
+    if (!valEl) return;
+    await dkCopyText(valEl.textContent || "");
+    valEl.classList.add("is-copied");
+    clearTimeout(valEl.__copyTimer);
+    valEl.__copyTimer = setTimeout(() => valEl.classList.remove("is-copied"), 1200);
+  });
+}
+
 // --- DOCK RENDERING ---
 function renderTechReadout(items) {
   const container = document.getElementById("techContainer");
@@ -80,13 +178,27 @@ function renderTechReadout(items) {
     if (!configKey || !tech) return "";
 
     let chipText = tech.chipText;
+    let chipClass = tech.chipClass;
     let details = [];
+    let cookieBadge = "";
+    let cookieDrop = "";
 
-    // 1. Awin MasterTag: first MID on the chip, every MID listed below
+    // 1. Awin MasterTag: first MID on the chip, every MID listed below, then Awin cookies
     if (it.id === "dwin1") {
       const all = it.meta?.all || [];
-      chipText = it.label || chipText;
-      if (all.length > 1) details = all.map((mid, n) => `MasterTag ${n + 1}: ${mid}`);
+      const cookies = it.meta?.cookies || [];
+      if (it.meta?.noScript) {
+        chipText = "No script";
+        chipClass = "chipDifficult";
+        details.push("MasterTag script not found on page");
+      } else {
+        chipText = it.label || chipText;
+        if (all.length > 1) details = all.map((mid, n) => `MasterTag ${n + 1}: ${mid}`);
+      }
+      if (cookies.length) {
+        cookieBadge = awCookieBadge(cookies);
+        cookieDrop = awCookieDropdown(cookies, all);
+      }
     }
     // 2. GTM: container ID
     else if (it.id === "gtm" && it.label && it.label !== "GTM Found") {
@@ -121,18 +233,20 @@ function renderTechReadout(items) {
       </div>`
       : "";
 
-    const hasSub = subRow || detailRow;
+    const hasSub = subRow || detailRow || cookieDrop;
+    const chip = `<span class="chip ${chipClass}" id="${configKey}Chip">${escapeHTML(chipText)}</span>`;
     return `
       <div class="dockRow${hasSub ? " has-sub" : ""}" id="${configKey}Display">
         <div class="dockRow__icon">${tech.svg}</div>
         <p class="dockRow__name" id="${configKey}Text">${escapeHTML(tech.name)}</p>
-        <span class="chip ${tech.chipClass}" id="${configKey}Chip">${escapeHTML(chipText)}</span>
-      </div>${detailRow}${subRow}
+        ${cookieBadge ? `<span class="dockRow__end">${cookieBadge}${chip}</span>` : chip}
+      </div>${detailRow}${cookieDrop}${subRow}
     `;
   }).join("");
 
   container.innerHTML = rows || `<p class="dockEmpty">No tags detected.</p>`;
   dkInitShopifyCopy(); // no-op when no Shopify URL was rendered
+  dkInitCookieDropdown(); // binds once; later renders reuse the delegated listeners
 }
 
 // --- CONSENT & APP DETAIL HELPERS ---

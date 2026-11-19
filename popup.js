@@ -63,6 +63,19 @@ async function glCopyText(value) {
   }
 }
 
+// --- Awin cookie indicator (mirrors scripts/sidepanel.js) ---
+const AW_COOKIE_STALE_SEC = 86400; // flag click cookies older than 24h
+const AW_COOKIE_SVG       =`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5zM9.5 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM10 16a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM16.5 15a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM13 11.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"/></svg>`;
+
+function isAwStale(c){ return !!c.ts && Date.now() / 1000 - c.ts > AW_COOKIE_STALE_SEC; }
+
+// Icon color carries freshness; full details live in the Dock dropdown
+function awCookieBadge(cookies = []) {
+  const timed = cookies.filter(c => c.kind === "click" && c.ts);
+  const state = timed.length && timed.every(isAwStale) ? "is-stale" : "is-fresh";
+  return `<span class="awCookie tooltip ${state}" data-tooltip="Awin cookies found!" tabindex="0" aria-label="Awin cookies found">${AW_COOKIE_SVG}</span>`;
+}
+
 // --- GLANCE RENDERING ---
 function renderCompat(items) {
   const compatChip = document.getElementById("compatChip");
@@ -105,13 +118,21 @@ function renderTechSummary(items) {
     if (!configKey || !tech) return "";
 
     let chipText = tech.chipText;
+    let chipClass = tech.chipClass;
     let tooltip = "";
+    let cookieBadge = "";
 
-    // 1. Awin MasterTag: show MID, +N for additional tags
+    // 1. Awin MasterTag: show MID, +N for additional tags; cookie icon beside the chip
     if (it.id === "dwin1") {
       const all = it.meta?.all || [];
-      chipText = all.length > 1 ? `${it.label} +${all.length - 1}` : it.label;
-      if (all.length > 1) tooltip = all.slice(1).join(", ");
+      if (it.meta?.noScript) {
+        chipText = "No script";
+        chipClass = "chipDifficult";
+      } else {
+        chipText = all.length > 1 ? `${it.label} +${all.length - 1}` : it.label;
+        if (all.length > 1) tooltip = all.slice(1).join(", ");
+      }
+      if (it.meta?.cookies?.length) cookieBadge = awCookieBadge(it.meta.cookies);
     }
     // 2. GTM: container ID
     else if (it.id === "gtm" && it.label && it.label !== "GTM Found") {
@@ -134,11 +155,13 @@ function renderTechSummary(items) {
       </div>`
       : "";
 
+    const chip = `<span class="chip ${chipClass} ${tipClass}" id="${configKey}Chip" ${tipAttr}>${escapeHTML(chipText)}</span>`;
+
     return `
       <div class="glanceRow${subRow ? " has-sub" : ""}" id="${configKey}Display">
         <div class="glanceRow__icon">${tech.svg}</div>
         <p class="glanceRow__name" id="${configKey}Text">${escapeHTML(tech.name)}</p>
-        <span class="chip ${tech.chipClass} ${tipClass}" id="${configKey}Chip" ${tipAttr}>${escapeHTML(chipText)}</span>
+        ${cookieBadge ? `<span class="glanceRow__end">${cookieBadge}${chip}</span>` : chip}
       </div>${subRow}
     `;
   }).join("");

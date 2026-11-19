@@ -299,6 +299,63 @@
     return out;
   }
 
+  // --- AWIN COOKIE DETECTOR ---
+  // document.cookie only: HttpOnly (server-set S2S) cookies can't be seen from here
+  const AWC_MIN_TS  = 1262304000; // 2010-01-01
+  const RAW_CAP     = 200;
+
+  // Newest valid AWC in a value: { awc, mid, ts }
+  function parseAwc(value, awcRx) {
+    if (!awcRx) return null;
+    let best = null;
+    for (const m of value.matchAll(awcRx)) {
+      const ts = Number(m[2]);
+      const valid = ts >= AWC_MIN_TS && ts <= Date.now() / 1000 + 86400;
+      if (!best || (valid && (best.ts === null || ts > best.ts))) {
+        best = { awc: m[0], mid: m[1], ts: valid ? ts : null };
+      }
+    }
+    return best;
+  }
+
+  function readAwinCookies() {
+    const cfg = CFG.AWIN_COOKIES;
+    if (!cfg?.specs) return [];
+    const jar = readCookies();
+    const found = [];
+
+    for (const [name, raw] of jar) {
+      const spec = cfg.specs.find(s => s.name ? s.name === name : name.startsWith(s.prefix));
+      if (!spec) continue;
+
+      const value = safeDecode(raw);
+      const parsed = parseAwc(value, cfg.awcRx);
+      if (spec.requireAwc && !parsed) continue; // generic name, not an AWC
+      if (spec.valueRx && !spec.valueRx.test(value)) continue;
+
+      const nameMid = spec.prefix ? (name.slice(spec.prefix.length).match(/^\d+/)?.[0] || "") : "";
+      found.push({
+        name,
+        label: spec.label,
+        kind: spec.kind,
+        setBy: spec.setBy,
+        ...(spec.sn && { sn: true }),
+        ...(spec.needsClick && { needsClick: true }),
+        nameMid,
+        valueMid: parsed?.mid || "",
+        ts: parsed?.ts ?? null,
+        awc: parsed?.awc || "",
+        raw: parsed ? "" : value.slice(0, RAW_CAP)
+      });
+    }
+
+    // Generic "source" only counts next to a real Awin click cookie
+    const hasClick = found.some(c => c.kind === "click");
+    return found
+      .filter(c => !c.needsClick || hasClick)
+      .map(({ needsClick, ...c }) => c);
+  }
+
   // --- CONSENT DETECTOR ---
   // Cookie parsers: return { categories: { label: true|false|null }, interacted? } or null. Never guess.
   const CONSENT_PARSERS = {
@@ -495,6 +552,8 @@
   }
 
   // MAIN EXECUTION
+  let awinRecheckFor = ""; // URL that already had its one-shot Awin cookie recheck
+
   async function detectAll() {
 
     if (!chrome.runtime?.id) {
@@ -517,7 +576,19 @@
     if (env.adobe) items.push({ id: "adobe_launch", label: "Adobe Launch" });
     if (env.tealium) items.push({ id: "tealium", label: env.tealium });
     items.push(...detectPlatforms(env)); // eComm plugins, custom platforms, TMS / providers
-    if (env.dwinUrls.length) items.push({ id: "dwin1", label: env.dwinUrls[0], meta: { all: env.dwinUrls } });
+
+    // Awin MasterTag + first-party Awin cookies (icon next to the MID chip)
+    const awCookies = readAwinCookies();
+    if (env.dwinUrls.length) {
+      items.push({ id: "dwin1", label: env.dwinUrls[0], meta: { all: env.dwinUrls, ...(awCookies.length && { cookies: awCookies }) } });
+      // MasterTag writes its cookie after it loads: look once more per URL
+      if (!awCookies.length && awinRecheckFor !== location.href) {
+        awinRecheckFor = location.href;
+        setTimeout(run, 3000);
+      }
+    } else if (awCookies.some(c => c.kind !== "channel")) {
+      items.push({ id: "dwin1", label: "", meta: { all: [], cookies: awCookies, noScript: true } });
+    }
 
     // Consent: Glance reads meta.summary, Dock reads meta.details
     const consent = detectConsent(env.scriptUrls);

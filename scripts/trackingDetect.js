@@ -189,6 +189,39 @@
     }
   ];
 
+  // --- AWIN COOKIES ---
+  // First-party cookies on the advertiser's domain (privacy.awin.com cookie list; help.awin.com:
+  // Advertiser MasterTag, Shopify, Implementing Awin Consent, Direct S2S, Offline tracking).
+  // AWC value = MID_unixSeconds_clickChecksum(32 hex), possibly several joined by "," / "%2C".
+  //   prefix / name -> cookie name match (prefix names end in the advertiser MID)
+  //   kind          -> click (holds an AWC) | journey (_aw_j_, format undocumented) | channel (dedup source)
+  //   requireAwc    -> generic name: count only when the value holds a valid AWC
+  //   valueRx       -> value must match to count
+  //   needsClick    -> count only alongside at least one Awin click cookie (generic "source")
+  // Not visible here: S2S cookies set server-side with HttpOnly (Awin requires it), and
+  // awin1.com / zenaps.com cookies (aw<MID>, awpv<MID>, bId, AWSESS) on Awin's own domain.
+  const AWIN_COOKIES = {
+    awcRx: /(\d+)_(\d{10})_([0-9a-f]{32})/gi,
+    specs: [
+      { prefix: "_aw_m_",  kind: "click",   setBy: "MasterTag",   label: "MasterTag click" },
+      { prefix: "_aw_sn_", kind: "click",   setBy: "MasterTag",   label: "Strictly necessary click", sn: true },
+      { prefix: "_aw_j_",  kind: "journey", setBy: "MasterTag",   label: "Journey" },
+      { prefix: "_awc_",   kind: "click",   setBy: "Shopify app", label: "Shopify app click" },
+      { name: "awc",         kind: "click", setBy: "Plugin / server", label: "AWC", requireAwc: true },
+      { name: "adv_awc",     kind: "click", setBy: "Plugin",          label: "AWC", requireAwc: true },
+      { name: "awc_sn",      kind: "click", setBy: "Custom / server", label: "Strictly necessary AWC", sn: true, requireAwc: true },
+      { name: "awin_awc",    kind: "click", setBy: "GTM",             label: "AWC", requireAwc: true },
+      { name: "awin_sn_awc", kind: "click", setBy: "GTM (3rd-party)", label: "Strictly necessary AWC", sn: true, requireAwc: true },
+      { name: "_awin_awc",   kind: "click", setBy: "Server",          label: "AWC", requireAwc: true },
+      { name: "awcCookie",   kind: "click", setBy: "Server",          label: "AWC", requireAwc: true },
+      { name: "_aw_channel",             kind: "channel", setBy: "Shopify app",       label: "Channel" },
+      { name: "AwinChannelCookie",       kind: "channel", setBy: "GTM",               label: "Channel" },
+      { name: "ServerAwinChannelCookie", kind: "channel", setBy: "GTM server",        label: "Channel" },
+      { name: "awin_source",             kind: "channel", setBy: "Shopify app / GTM", label: "Channel" },
+      { name: "source",                  kind: "channel", setBy: "Shopify app",       label: "Channel", needsClick: true, valueRx: /^[a-z0-9_-]{1,30}$/i }
+    ]
+  };
+
   // --- ADDITIONAL DATA POINTS TO REVIEW (not wired yet) ---
   const REVIEW_POINTS = [
     "Xonic (shop-internal plugin): no public client-side signature identified yet",
@@ -206,6 +239,7 @@
     CONSENT_FRAMEWORKS,
     APP_SIGNALS,
     PLATFORM_SIGNALS,
+    AWIN_COOKIES,
     REVIEW_POINTS
   });
 })();
