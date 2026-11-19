@@ -134,7 +134,7 @@ function awCookieDropdown(cookies, tagMids) {
   return `
       <details class="awCookies"${dockCookiesOpen ? " open" : ""}>
         <summary class="awCookies__summary">
-          <span class="awCookies__title">Awin cookies</span>
+          <span class="awCookies__title">Cookies</span>
           <span class="awCookies__count">${cookies.length}</span>
           <span class="awCookies__state ${state}">${state === "is-stale" ? "Stale" : "Fresh"}</span>
           <span class="awCookies__icon" aria-hidden="true"></span>
