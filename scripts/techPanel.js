@@ -13,7 +13,21 @@ const ID_TO_CONFIG = {
   'woocommerce': 'wooComm',
   'tealium': 'tealium',
   'cmp': 'consent',
-  'magento': 'magento'
+  'magento': 'magento',
+  'prestashop': 'prestaShop',
+  'shopware': 'shopware',
+  'opencart': 'openCart',
+  'shoplazza': 'shoplazza',
+  'bigcommerce': 'bigCommerce',
+  'lightspeed': 'lightspeed',
+  'squarespace': 'squarespace',
+  'wix': 'wix',
+  'idosell': 'idoSell',
+  'plentymarkets': 'plentymarkets',
+  'commandersact': 'commandersAct',
+  'adform': 'adform',
+  'floodlight': 'floodlight',
+  'zaraz': 'zaraz'
 };
 
 // Escape page-derived strings before they go into innerHTML

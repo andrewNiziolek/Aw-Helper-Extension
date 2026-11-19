@@ -100,8 +100,99 @@
     storeURL:   { ios: "https://apps.apple.com/app/id", android: "https://play.google.com/store/apps/details?id=" }
   };
 
+  // --- PLATFORM SIGNALS (eComm plugins, custom platforms, TMS / providers) ---
+  // strong: any single hit = detected · weak: needs 2+ distinct hits (conservative)
+  //   urls      -> regexes tested against script src + resource-timing URLs (origin + path; query/hash stripped)
+  //   query     -> regexes tested against full URLs incl. query string; always anchor with ^https?://host
+  //   generator -> regex tested against <meta name="generator"> content
+  //   dom       -> selectors; presence = hit (<a>/<form> only count when they point at this site)
+  //   inline    -> regex tested against inline JS <script> text (page globals aren't readable here);
+  //                must look like code (an assignment), never a bare word a search page could echo
+  // variants: first match refines the label (e.g. Shopware 5 / 6)
+  // detail:   { rx } on URLs -> first capture shown in Dock (e.g. Floodlight DC ID)
+  // exclude:  URLs matching these never count (e.g. Commanders Act's CMP host)
+  const PLATFORM_SIGNALS = [
+    {
+      id: "magento", label: "Magento",
+      strong: { urls: [/\/static\/(?:version\d+\/)?frontend\//i], dom: ['script[type="text/x-magento-init"]'] },
+      weak:   { urls: [/\/mage\/[^?]*\.js/i, /requirejs-config\.js/i], dom: ["[data-mage-init]"] }
+    },
+    {
+      id: "prestashop", label: "PrestaShop",
+      strong: { generator: /PrestaShop/i, inline: /\bvar\s+prestashop\s*=/ },
+      weak:   { urls: [/\/modules\/ps_[a-z]/i, /\/themes\/[^/]+\/assets\/(?:js|cache)\//i], dom: ['[data-button-action="add-to-cart"]', '[data-link-action="add-to-cart"]'] }
+    },
+    {
+      id: "shopware", label: "Shopware",
+      strong: { generator: /Shopware/i, urls: [/\/bundles\/storefront\//i] },
+      weak:   { urls: [/\/theme\/[0-9a-f]{32}\//i, /\/themes\/Frontend\//i, /\/web\/cache\/\d+_[0-9a-f]+\.(?:js|css)/i] },
+      variants: [
+        { label: "Shopware 6", urls: [/\/bundles\/storefront\//i, /\/theme\/[0-9a-f]{32}\//i] },
+        { label: "Shopware 5", urls: [/\/themes\/Frontend\//i, /\/web\/cache\/\d+_[0-9a-f]+\.(?:js|css)/i] }
+      ]
+    },
+    {
+      id: "opencart", label: "OpenCart",
+      strong: { generator: /OpenCart/i, urls: [/\/catalog\/view\/(?:javascript|theme)\//i] },
+      weak:   { dom: ['a[href*="index.php?route=product/"]', 'a[href*="index.php?route=checkout/"]', 'form[action*="index.php?route="]'] }
+    },
+    {
+      id: "shoplazza", label: "Shoplazza",
+      strong: { urls: [/(?:^|\/\/)[^/]*shoplazza\.com\//i], inline: /\b(?:window\.)?SHOPLAZZA\s*=/ }
+    },
+    {
+      id: "bigcommerce", label: "BigCommerce",
+      strong: { urls: [/(?:^|\/\/)cdn\d*\.bigcommerce\.com\//i], inline: /\bvar\s+BCData\s*=/ }
+    },
+    {
+      id: "lightspeed", label: "Lightspeed",
+      strong: { urls: [/(?:^|\/\/)cdn\.shoplightspeed\.com\//i, /(?:^|\/\/)[^/]*\.webshopapp\.com\//i] },
+      weak:   { generator: /Lightspeed/i }
+    },
+    {
+      id: "squarespace", label: "Squarespace",
+      strong: { urls: [/(?:^|\/\/)(?:static1|assets)\.squarespace\.com\//i], inline: /\bSQUARESPACE_CONTEXT\s*=/ }
+    },
+    {
+      id: "wix", label: "Wix",
+      strong: { generator: /Wix\.com/i, urls: [/(?:^|\/\/)static\.parastorage\.com\//i, /(?:^|\/\/)static\.wixstatic\.com\//i] }
+    },
+    {
+      id: "idosell", label: "IdoSell",
+      strong: { generator: /IdoSell|IAI[\s-]?Shop/i, urls: [/(?:^|\/\/)[^/]*\.(?:idosell\.com|iai-shop\.com|iaisystem\.com)\//i] }
+    },
+    {
+      id: "plentymarkets", label: "Plentymarkets",
+      strong: { generator: /plentymarkets/i, urls: [/(?:^|\/\/)[^/]*plentymarkets[^/]*\//i, /\/plugin\/[^/]*\/(?:plentyShop|Ceres)[^/]*\//i], inline: /\b(?:window\.)?ceresStore\s*=/ }
+    },
+    {
+      id: "commandersact", label: "Commanders Act",
+      strong: { urls: [/(?:^|\/\/)cdn\.tagcommander\.com\//i, /(?:^|\/\/)[^/]*\.commander1\.com\//i] },
+      exclude: [/trustcommander/i],
+      detail:  { prefix: "Site ID: ", rx: /cdn\.tagcommander\.com\/(\d+)\//i }
+    },
+    {
+      id: "adform", label: "Adform",
+      strong: { urls: [/(?:^|\/\/)track\.adform\.net\//i, /adform\.net\/[^?]*trackpoint/i], inline: /\b(?:window\.)?_adftrack\s*=/ }
+    },
+    {
+      id: "floodlight", label: "DoubleClick Floodlight",
+      strong: {
+        urls:  [/(?:^|\/\/)[^/]*fls\.doubleclick\.net\//i, /(?:^|\/\/)ad\.doubleclick\.net\/activity;/i],
+        query: [/^https?:\/\/www\.googletagmanager\.com\/gtag\/js\?(?:[^#]*&)?id=DC-/i]
+      },
+      detail: { prefix: "Advertiser: ", rx: /[?&;]id=(DC-\d+)|[?&;]src=(\d+)/i }
+    },
+    {
+      id: "zaraz", label: "Cloudflare Zaraz",
+      strong: { urls: [/\/cdn-cgi\/zaraz\//i] }
+    }
+  ];
+
   // --- ADDITIONAL DATA POINTS TO REVIEW (not wired yet) ---
   const REVIEW_POINTS = [
+    "Xonic (shop-internal plugin): no public client-side signature identified yet",
+    "Cake (S2S): server-side only; detect only if a client-side Cake pixel/domain is confirmed",
     "twitter:app:id:iphone / twitter:app:id:googleplay meta (often stale template values)",
     "Branch.io Journeys / AppsFlyer Smart Script banners (vendor scripts, no store ID in DOM)",
     "Google Consent Mode v2 gcd= param (ad_user_data / ad_personalization)",
@@ -114,6 +205,7 @@
     CONSENT_CATEGORY_LABELS,
     CONSENT_FRAMEWORKS,
     APP_SIGNALS,
+    PLATFORM_SIGNALS,
     REVIEW_POINTS
   });
 })();

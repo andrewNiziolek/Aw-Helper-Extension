@@ -11,7 +11,16 @@ const CHIP_DOCS = {
   wooCommChip: "https://developer.awin.com/docs/wordpress-woocommerce",
   magentoChip: "https://developer.awin.com/docs/magento",
   launchChip: "https://wiki.awin.com/index.php/Adobe_Tag_Manager",
-  tealiumChip: "https://developer.awin.com/docs/client-side-tracking"
+  tealiumChip: "https://developer.awin.com/docs/client-side-tracking",
+  // v3.0.1 platforms (no public Awin doc yet: IdoSell, Plentymarkets, Commanders Act, Adform, Floodlight, Zaraz)
+  prestaShopChip: "https://developer.awin.com/docs/prestashop",
+  shopwareChip: "https://developer.awin.com/docs/shopware-6",
+  openCartChip: "https://developer.awin.com/docs/opencart",
+  shoplazzaChip: "https://developer.awin.com/docs/shoplazza",
+  bigCommerceChip: "https://developer.awin.com/docs/bigcommerce",
+  lightspeedChip: "https://developer.awin.com/docs/lightspeed",
+  squarespaceChip: "https://developer.awin.com/docs/squarespace",
+  wixChip: "https://developer.awin.com/docs/wix"
 };
 
 const techContainer = document.getElementById("techContainer");

@@ -8,15 +8,29 @@ const BLOCKLIST = ["chrome://", "edge://", "awin.com", "google.com", "microsofte
 
 // Map background item IDs to TECH_CONFIG keys (techConfig.js)
 const ID_TO_CONFIG = {
-  "dwin1":        "awc",
-  "gtm":          "gtm",
-  "gtss":         "gtSS",
-  "shopify":      "shopify",
-  "adobe_launch": "launch",
-  "woocommerce":  "wooComm",
-  "tealium":      "tealium",
-  "cmp":          "consent",
-  "magento":      "magento"
+  "dwin1":         "awc",
+  "gtm":           "gtm",
+  "gtss":          "gtSS",
+  "shopify":       "shopify",
+  "adobe_launch":  "launch",
+  "woocommerce":   "wooComm",
+  "tealium":       "tealium",
+  "cmp":           "consent",
+  "magento":       "magento",
+  "prestashop":    "prestaShop",
+  "shopware":      "shopware",
+  "opencart":      "openCart",
+  "shoplazza":     "shoplazza",
+  "bigcommerce":   "bigCommerce",
+  "lightspeed":    "lightspeed",
+  "squarespace":   "squarespace",
+  "wix":           "wix",
+  "idosell":       "idoSell",
+  "plentymarkets": "plentymarkets",
+  "commandersact": "commandersAct",
+  "adform":        "adform",
+  "floodlight":    "floodlight",
+  "zaraz":         "zaraz"
 };
 
 const EMPTY_GRACE_MS = 2500;
@@ -82,8 +96,16 @@ function renderTechReadout(items) {
     else if (it.id === "tealium" && it.label) {
       details = [it.label];
     }
+    // 4. Platforms: variant / ID + which signal matched
+    else if (it.meta?.signal) {
+      details = [
+        it.meta.variant,
+        it.meta.detail,
+        `Signal: ${it.meta.signal}`
+      ].filter(Boolean);
+    }
 
-    // 4. Shopify: copyable myshopify.com URL
+    // 5. Shopify: copyable myshopify.com URL
     const shopifyDomain = it.id === "shopify" ? (it.meta?.shopifyDomain || "") : "";
     const subRow = shopifyDomain
       ? `

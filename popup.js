@@ -22,7 +22,21 @@ const ID_TO_CONFIG = {
   'woocommerce': 'wooComm',
   'tealium': 'tealium',
   'cmp': 'consent',
-  'magento': 'magento'
+  'magento': 'magento',
+  'prestashop': 'prestaShop',
+  'shopware': 'shopware',
+  'opencart': 'openCart',
+  'shoplazza': 'shoplazza',
+  'bigcommerce': 'bigCommerce',
+  'lightspeed': 'lightspeed',
+  'squarespace': 'squarespace',
+  'wix': 'wix',
+  'idosell': 'idoSell',
+  'plentymarkets': 'plentymarkets',
+  'commandersact': 'commandersAct',
+  'adform': 'adform',
+  'floodlight': 'floodlight',
+  'zaraz': 'zaraz'
 };
 
 const EASE_RANK  = { chipEasy: 0, chipModerate: 1, chipDifficult: 2 };
@@ -103,11 +117,15 @@ function renderTechSummary(items) {
     else if (it.id === "gtm" && it.label && it.label !== "GTM Found") {
       tooltip = it.label;
     }
+    // 3. Platforms: variant / ID (e.g. Shopware 6, Floodlight DC ID)
+    else if (it.meta?.variant || it.meta?.detail) {
+      tooltip = [it.meta.variant, it.meta.detail].filter(Boolean).join(" · ");
+    }
 
     const tipAttr  = tooltip ? `data-tooltip="${escapeHTML(tooltip)}"` : "";
     const tipClass = tooltip ? "tooltip" : "";
 
-    // 3. Shopify: copyable myshopify.com URL directly under the Shopify row
+    // 4. Shopify: copyable myshopify.com URL directly under the Shopify row
     const shopifyDomain = it.id === "shopify" ? (it.meta?.shopifyDomain || "") : "";
     const subRow = shopifyDomain
       ? `

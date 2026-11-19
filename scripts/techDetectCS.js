@@ -194,6 +194,111 @@
     return data;
   }
 
+  // --- PLATFORM DETECTOR ---
+  // Isolated world can't read page globals, so inline <script> text stands in for them
+  const INLINE_SLICE = 50000; // per-script cap keeps the sweep cheap on huge inline blobs
+  const JS_TYPE_RX   = /^(?:|module|(?:text|application)\/(?:x-)?(?:java|ecma)script)$/i;
+
+  function readInlineScripts() {
+    const parts = [];
+    try {
+      for (const s of document.scripts) {
+        if (s.src) continue;
+        if (!JS_TYPE_RX.test((s.getAttribute("type") || "").trim())) continue; // JSON / templates hold data, not code
+        const txt = s.textContent || "";
+        if (txt) parts.push(txt.slice(0, INLINE_SLICE));
+      }
+    } catch {
+      // DOM unavailable: no inline signal
+    }
+    return parts.join("\n");
+  }
+
+  // origin + path only, so query strings (e.g. Google's ?q=) can't trigger a match
+  function stripQuery(u) {
+    const p = safeURL(u);
+    return p ? p.origin + p.pathname : String(u).split(/[?#]/)[0];
+  }
+
+  // Selector hit; links/forms only count when they point at this site (not search-result links)
+  function queryOwn(sel) {
+    try {
+      for (const el of document.querySelectorAll(sel)) {
+        const target = el.tagName === "A" ? el.getAttribute("href")
+                     : el.tagName === "FORM" ? el.getAttribute("action")
+                     : null;
+        if (target === null) return true;
+        if (safeURL(target)?.hostname === location.hostname) return true;
+      }
+    } catch {
+      // bad selector: skip
+    }
+    return false;
+  }
+
+  // Count matching rules in a signal block; stops early once `need` is reached
+  function countHits(block, ctx, need = 1) {
+    if (!block) return { hits: 0, signal: "" };
+    let hits = 0;
+    let signal = "";
+    const hit = (label) => { hits++; if (!signal) signal = label; return hits >= need; };
+
+    for (const rx of block.urls || []) {
+      if (ctx.urls.some(u => rx.test(u)) && hit("Script URL")) return { hits, signal };
+    }
+    for (const rx of block.query || []) {
+      if (ctx.rawUrls.some(u => rx.test(u)) && hit("Script URL")) return { hits, signal };
+    }
+    if (block.generator && ctx.generator && block.generator.test(ctx.generator) && hit("Generator meta")) return { hits, signal };
+    for (const sel of block.dom || []) {
+      if (queryOwn(sel) && hit("Page element")) return { hits, signal };
+    }
+    if (block.inline && block.inline.test(ctx.inline()) && hit("Inline script")) return { hits, signal };
+    return { hits, signal };
+  }
+
+  function detectPlatforms(env) {
+    const out = [];
+    let inlineText = null; // built lazily, only if a platform needs it
+    const generator = (document.querySelector('meta[name="generator"]')?.getAttribute("content") || "").trim();
+
+    for (const p of CFG.PLATFORM_SIGNALS || []) {
+      const rawUrls = (p.exclude || []).length
+        ? env.scriptUrls.filter(u => !p.exclude.some(rx => rx.test(u)))
+        : env.scriptUrls;
+      const urls = rawUrls.map(stripQuery);
+      const ctx = { urls, rawUrls, generator, inline: () => (inlineText ??= readInlineScripts()) };
+
+      // 1. Any strong signal, else 2+ weak signals
+      let { hits, signal } = countHits(p.strong, ctx, 1);
+      if (!hits) {
+        const weak = countHits(p.weak, ctx, 2);
+        if (weak.hits < 2) continue;
+        signal = weak.signal;
+      }
+
+      // 2. Variant label (e.g. Shopware 6)
+      const variant = (p.variants || []).find(v => countHits(v, ctx, 1).hits)?.label || "";
+
+      // 3. Detail ID pulled from a matching URL (first non-empty capture)
+      let detail = "";
+      if (p.detail?.rx) {
+        for (const u of rawUrls) {
+          const m = u.match(p.detail.rx);
+          const val = m?.slice(1).find(Boolean);
+          if (val) { detail = (p.detail.prefix || "") + val; break; }
+        }
+      }
+
+      out.push({
+        id: p.id,
+        label: variant || p.label,
+        meta: { signal, ...(variant && { variant }), ...(detail && { detail }) }
+      });
+    }
+    return out;
+  }
+
   // --- CONSENT DETECTOR ---
   // Cookie parsers: return { categories: { label: true|false|null }, interacted? } or null. Never guess.
   const CONSENT_PARSERS = {
@@ -411,6 +516,7 @@
     if (env.woo) items.push({ id: "woocommerce", label: "WooCommerce" });
     if (env.adobe) items.push({ id: "adobe_launch", label: "Adobe Launch" });
     if (env.tealium) items.push({ id: "tealium", label: env.tealium });
+    items.push(...detectPlatforms(env)); // eComm plugins, custom platforms, TMS / providers
     if (env.dwinUrls.length) items.push({ id: "dwin1", label: env.dwinUrls[0], meta: { all: env.dwinUrls } });
 
     // Consent: Glance reads meta.summary, Dock reads meta.details
@@ -456,10 +562,15 @@
     });
   }
 
-  const run = () => detectAll().catch(e => console.error("[Awin Helper] Fatal Run Error:", e));
+  const run = () => {
+    if (document.prerendering) return; // hidden prerender (e.g. Google top result): wait for activation
+    detectAll().catch(e => console.error("[Awin Helper] Fatal Run Error:", e));
+  };
 
   //EVENT LISTENERS
-  if (document.readyState === "loading") {
+  if (document.prerendering) {
+    document.addEventListener("prerenderingchange", run, { once: true });
+  } else if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", run, { once: true });
   } else {
     run();

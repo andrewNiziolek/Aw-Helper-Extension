@@ -164,6 +164,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return;
   }
   if (msg?.type === "TECH_DETECTIONS") {
+    // Prerendered / bfcached docs and subframes report under the visible tab's id: ignore them
+    const isInactive = (sender?.documentLifecycle && sender.documentLifecycle !== "active") || (sender?.frameId ?? 0) !== 0;
+    if (isInactive) {
+      sendResponse({ success: false });
+      return;
+    }
     const tabId = sender?.tab?.id;
     if (Number.isInteger(tabId)) {
       setDetections(tabId, msg.items || []).then(() => setBadge(tabId, msg.items?.length || 0));
