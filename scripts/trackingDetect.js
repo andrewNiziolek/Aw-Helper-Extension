@@ -100,8 +100,103 @@
     storeURL:   { ios: "https://apps.apple.com/app/id", android: "https://play.google.com/store/apps/details?id=" }
   };
 
+  // --- PLATFORM SIGNALS (eComm plugins, custom platforms, TMS / providers) ---
+  // strong: any single hit = detected · weak: needs 2+ distinct hits (conservative)
+  //   urls      -> regexes tested against script src + resource-timing URLs (origin + path; query/hash stripped)
+  //   query     -> regexes tested against full URLs incl. query string; always anchor with ^https?://host
+  //   generator -> regex tested against <meta name="generator"> content
+  //   dom       -> selectors; presence = hit (<a>/<form> only count when they point at this site)
+  //   inline    -> regex tested against inline JS <script> text (page globals aren't readable here);
+  //                must look like code (an assignment), never a bare word a search page could echo
+  // variants: first match refines the label (e.g. Shopware 5 / 6)
+  // detail:   { prefix, rx } on URLs -> first capture shown in Dock (e.g. a site/account ID)
+  // exclude:  URLs matching these never count (e.g. a vendor's separate CMP host)
+  // Only platforms with a published Awin integration guide belong here (help.awin.com/developers/docs)
+  const PLATFORM_SIGNALS = [
+    {
+      id: "magento", label: "Magento",
+      strong: { urls: [/\/static\/(?:version\d+\/)?frontend\//i], dom: ['script[type="text/x-magento-init"]'] },
+      weak:   { urls: [/\/mage\/[^?]*\.js/i, /requirejs-config\.js/i], dom: ["[data-mage-init]"] }
+    },
+    {
+      id: "prestashop", label: "PrestaShop",
+      strong: { generator: /PrestaShop/i, inline: /\bvar\s+prestashop\s*=/ },
+      weak:   { urls: [/\/modules\/ps_[a-z]/i, /\/themes\/[^/]+\/assets\/(?:js|cache)\//i], dom: ['[data-button-action="add-to-cart"]', '[data-link-action="add-to-cart"]'] }
+    },
+    {
+      id: "shopware", label: "Shopware",
+      strong: { generator: /Shopware/i, urls: [/\/bundles\/storefront\//i] },
+      weak:   { urls: [/\/theme\/[0-9a-f]{32}\//i, /\/themes\/Frontend\//i, /\/web\/cache\/\d+_[0-9a-f]+\.(?:js|css)/i] },
+      variants: [
+        { label: "Shopware 6", urls: [/\/bundles\/storefront\//i, /\/theme\/[0-9a-f]{32}\//i] },
+        { label: "Shopware 5", urls: [/\/themes\/Frontend\//i, /\/web\/cache\/\d+_[0-9a-f]+\.(?:js|css)/i] }
+      ]
+    },
+    {
+      id: "opencart", label: "OpenCart",
+      strong: { generator: /OpenCart/i, urls: [/\/catalog\/view\/(?:javascript|theme)\//i] },
+      weak:   { dom: ['a[href*="index.php?route=product/"]', 'a[href*="index.php?route=checkout/"]', 'form[action*="index.php?route="]'] }
+    },
+    {
+      id: "shoplazza", label: "Shoplazza",
+      strong: { urls: [/(?:^|\/\/)[^/]*shoplazza\.com\//i], inline: /\b(?:window\.)?SHOPLAZZA\s*=/ }
+    },
+    {
+      id: "bigcommerce", label: "BigCommerce",
+      strong: { urls: [/(?:^|\/\/)cdn\d*\.bigcommerce\.com\//i], inline: /\bvar\s+BCData\s*=/ }
+    },
+    {
+      id: "lightspeed", label: "Lightspeed",
+      strong: { urls: [/(?:^|\/\/)cdn\.shoplightspeed\.com\//i, /(?:^|\/\/)[^/]*\.webshopapp\.com\//i] },
+      weak:   { generator: /Lightspeed/i }
+    },
+    {
+      id: "squarespace", label: "Squarespace",
+      strong: { urls: [/(?:^|\/\/)(?:static1|assets)\.squarespace\.com\//i], inline: /\bSQUARESPACE_CONTEXT\s*=/ }
+    },
+    {
+      id: "wix", label: "Wix",
+      strong: { generator: /Wix\.com/i, urls: [/(?:^|\/\/)static\.parastorage\.com\//i, /(?:^|\/\/)static\.wixstatic\.com\//i] }
+    }
+  ];
+
+  // --- AWIN COOKIES ---
+  // First-party cookies on the advertiser's domain (privacy.awin.com cookie list; help.awin.com:
+  // Advertiser MasterTag, Shopify, Implementing Awin Consent, Direct S2S, Offline tracking).
+  // AWC value = MID_unixSeconds_clickChecksum(32 hex), possibly several joined by "," / "%2C".
+  //   prefix / name -> cookie name match (prefix names end in the advertiser MID)
+  //   kind          -> click (holds an AWC) | journey (_aw_j_, format undocumented) | channel (dedup source)
+  //   requireAwc    -> generic name: count only when the value holds a valid AWC
+  //   valueRx       -> value must match to count
+  //   needsClick    -> count only alongside at least one Awin click cookie (generic "source")
+  // Not visible here: S2S cookies set server-side with HttpOnly (Awin requires it), and
+  // awin1.com / zenaps.com cookies (aw<MID>, awpv<MID>, bId, AWSESS) on Awin's own domain.
+  const AWIN_COOKIES = {
+    awcRx: /(\d+)_(\d{10})_([0-9a-f]{32})/gi,
+    specs: [
+      { prefix: "_aw_m_",  kind: "click",   setBy: "MasterTag",   label: "MasterTag click" },
+      { prefix: "_aw_sn_", kind: "click",   setBy: "MasterTag",   label: "Strictly necessary click", sn: true },
+      { prefix: "_aw_j_",  kind: "journey", setBy: "MasterTag",   label: "Journey" },
+      { prefix: "_awc_",   kind: "click",   setBy: "Shopify app", label: "Shopify app click" },
+      { name: "awc",         kind: "click", setBy: "Plugin / server", label: "AWC", requireAwc: true },
+      { name: "adv_awc",     kind: "click", setBy: "Plugin",          label: "AWC", requireAwc: true },
+      { name: "awc_sn",      kind: "click", setBy: "Custom / server", label: "Strictly necessary AWC", sn: true, requireAwc: true },
+      { name: "awin_awc",    kind: "click", setBy: "GTM",             label: "AWC", requireAwc: true },
+      { name: "awin_sn_awc", kind: "click", setBy: "GTM (3rd-party)", label: "Strictly necessary AWC", sn: true, requireAwc: true },
+      { name: "_awin_awc",   kind: "click", setBy: "Server",          label: "AWC", requireAwc: true },
+      { name: "awcCookie",   kind: "click", setBy: "Server",          label: "AWC", requireAwc: true },
+      { name: "_aw_channel",             kind: "channel", setBy: "Shopify app",       label: "Channel" },
+      { name: "AwinChannelCookie",       kind: "channel", setBy: "GTM",               label: "Channel" },
+      { name: "ServerAwinChannelCookie", kind: "channel", setBy: "GTM server",        label: "Channel" },
+      { name: "awin_source",             kind: "channel", setBy: "Shopify app / GTM", label: "Channel" },
+      { name: "source",                  kind: "channel", setBy: "Shopify app",       label: "Channel", needsClick: true, valueRx: /^[a-z0-9_-]{1,30}$/i }
+    ]
+  };
+
   // --- ADDITIONAL DATA POINTS TO REVIEW (not wired yet) ---
   const REVIEW_POINTS = [
+    "Xonic (shop-internal plugin): no public client-side signature identified yet",
+    "Cake (S2S): server-side only; detect only if a client-side Cake pixel/domain is confirmed",
     "twitter:app:id:iphone / twitter:app:id:googleplay meta (often stale template values)",
     "Branch.io Journeys / AppsFlyer Smart Script banners (vendor scripts, no store ID in DOM)",
     "Google Consent Mode v2 gcd= param (ad_user_data / ad_personalization)",
@@ -114,6 +209,8 @@
     CONSENT_CATEGORY_LABELS,
     CONSENT_FRAMEWORKS,
     APP_SIGNALS,
+    PLATFORM_SIGNALS,
+    AWIN_COOKIES,
     REVIEW_POINTS
   });
 })();

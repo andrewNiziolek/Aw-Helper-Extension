@@ -208,6 +208,32 @@
   transform: none;
 }
 
+/* Awin cookie indicator (beside the MasterTag chip) */
+.glanceRow__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.awCookie {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  cursor: help;
+}
+
+.awCookie svg { width: 100%; height: 100%; }
+.awCookie.is-fresh { color: var(--awh-status-ok-text); }
+.awCookie.is-stale { color: var(--awh-status-warn-icon); }
+
+.awCookie:focus-visible {
+  outline: none;
+  box-shadow: var(--input-focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+.awCookie:focus-visible::after { opacity: 1; visibility: visible; }
+
 /* Consent / App */
 .glanceKV {
   display: grid;

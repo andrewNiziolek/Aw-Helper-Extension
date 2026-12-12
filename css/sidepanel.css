@@ -182,6 +182,111 @@ body {
   transform: none;
 }
 
+/* Awin cookie indicator (beside the MasterTag chip) */
+.dockRow__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.awCookie {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  cursor: help;
+}
+
+.awCookie svg { width: 100%; height: 100%; }
+.awCookie.is-fresh { color: var(--awh-status-ok-text); }
+.awCookie.is-stale { color: var(--awh-status-warn-icon); }
+
+.awCookie:focus-visible {
+  outline: none;
+  box-shadow: var(--input-focus-ring);
+  border-radius: var(--radius-sm);
+}
+
+.awCookie:focus-visible::after { opacity: 1; visibility: visible; }
+
+/* --- Awin cookies dropdown --- */
+.awCookies { margin: 0 0 6px 34px; }
+
+.awCookies__summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+  font-weight: 400;
+  color: var(--text-primary);
+  background-color: var(--bg-surface-alt);
+  border-radius: var(--radius-md);
+  list-style: none;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.awCookies__summary::-webkit-details-marker { display: none; }
+
+.awCookies__summary:hover,
+.awCookies[open] .awCookies__summary {
+  background-color: var(--color-orange-light);
+  color: var(--awh-text-on-accent);
+}
+
+.awCookies__summary:focus-visible {
+  outline: none;
+  box-shadow: var(--input-focus-ring);
+}
+
+.awCookies__title { flex: 1; text-align: left; }
+.awCookies__count { font-size: 12px; opacity: 0.75; }
+.awCookies__state { font-size: 12px; font-weight: 700; }
+.awCookies__state.is-fresh { color: var(--awh-status-ok-text); }
+.awCookies__state.is-stale { color: var(--awh-status-warn-text); }
+
+/* Readable on the orange fill */
+.awCookies[open] .awCookies__state,
+.awCookies__summary:hover .awCookies__state { color: inherit; }
+
+.awCookies__icon::after { content: "+"; font-weight: 700; }
+.awCookies[open] .awCookies__icon::after { content: "−"; }
+
+.awCookies__body { padding: 4px 4px 0; }
+
+.awCookies__item {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.awCookies__item:last-of-type { border-bottom: none; }
+
+.inner-card .awCookies__name {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.awCookies__src {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.awCookies__val { cursor: copy; overflow-wrap: anywhere; }
+.awCookies__val:hover { color: var(--text-accent); }
+
+.awCookies__val.is-copied::after {
+  content: " ✓ Copied";
+  font-size: 12px;
+  color: var(--awh-status-ok-text);
+}
+
 .dockRow__details {
   margin: 0 0 6px 34px;
   padding-bottom: 6px;
@@ -214,6 +319,7 @@ body {
 .dockState { font-weight: 700; }
 .dockState.is-granted { color: var(--awh-status-ok-text); }
 .dockState.is-denied  { color: var(--awh-status-bad-text); }
+.dockState.is-warn    { color: var(--awh-status-warn-text); }
 
 .inner-card .dockNote {
   margin-top: 6px;

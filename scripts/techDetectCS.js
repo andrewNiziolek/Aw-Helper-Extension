@@ -194,6 +194,168 @@
     return data;
   }
 
+  // --- PLATFORM DETECTOR ---
+  // Isolated world can't read page globals, so inline <script> text stands in for them
+  const INLINE_SLICE = 50000; // per-script cap keeps the sweep cheap on huge inline blobs
+  const JS_TYPE_RX   = /^(?:|module|(?:text|application)\/(?:x-)?(?:java|ecma)script)$/i;
+
+  function readInlineScripts() {
+    const parts = [];
+    try {
+      for (const s of document.scripts) {
+        if (s.src) continue;
+        if (!JS_TYPE_RX.test((s.getAttribute("type") || "").trim())) continue; // JSON / templates hold data, not code
+        const txt = s.textContent || "";
+        if (txt) parts.push(txt.slice(0, INLINE_SLICE));
+      }
+    } catch {
+      // DOM unavailable: no inline signal
+    }
+    return parts.join("\n");
+  }
+
+  // origin + path only, so query strings (e.g. Google's ?q=) can't trigger a match
+  function stripQuery(u) {
+    const p = safeURL(u);
+    return p ? p.origin + p.pathname : String(u).split(/[?#]/)[0];
+  }
+
+  // Selector hit; links/forms only count when they point at this site (not search-result links)
+  function queryOwn(sel) {
+    try {
+      for (const el of document.querySelectorAll(sel)) {
+        const target = el.tagName === "A" ? el.getAttribute("href")
+                     : el.tagName === "FORM" ? el.getAttribute("action")
+                     : null;
+        if (target === null) return true;
+        if (safeURL(target)?.hostname === location.hostname) return true;
+      }
+    } catch {
+      // bad selector: skip
+    }
+    return false;
+  }
+
+  // Count matching rules in a signal block; stops early once `need` is reached
+  function countHits(block, ctx, need = 1) {
+    if (!block) return { hits: 0, signal: "" };
+    let hits = 0;
+    let signal = "";
+    const hit = (label) => { hits++; if (!signal) signal = label; return hits >= need; };
+
+    for (const rx of block.urls || []) {
+      if (ctx.urls.some(u => rx.test(u)) && hit("Script URL")) return { hits, signal };
+    }
+    for (const rx of block.query || []) {
+      if (ctx.rawUrls.some(u => rx.test(u)) && hit("Script URL")) return { hits, signal };
+    }
+    if (block.generator && ctx.generator && block.generator.test(ctx.generator) && hit("Generator meta")) return { hits, signal };
+    for (const sel of block.dom || []) {
+      if (queryOwn(sel) && hit("Page element")) return { hits, signal };
+    }
+    if (block.inline && block.inline.test(ctx.inline()) && hit("Inline script")) return { hits, signal };
+    return { hits, signal };
+  }
+
+  function detectPlatforms(env) {
+    const out = [];
+    let inlineText = null; // built lazily, only if a platform needs it
+    const generator = (document.querySelector('meta[name="generator"]')?.getAttribute("content") || "").trim();
+
+    for (const p of CFG.PLATFORM_SIGNALS || []) {
+      const rawUrls = (p.exclude || []).length
+        ? env.scriptUrls.filter(u => !p.exclude.some(rx => rx.test(u)))
+        : env.scriptUrls;
+      const urls = rawUrls.map(stripQuery);
+      const ctx = { urls, rawUrls, generator, inline: () => (inlineText ??= readInlineScripts()) };
+
+      // 1. Any strong signal, else 2+ weak signals
+      let { hits, signal } = countHits(p.strong, ctx, 1);
+      if (!hits) {
+        const weak = countHits(p.weak, ctx, 2);
+        if (weak.hits < 2) continue;
+        signal = weak.signal;
+      }
+
+      // 2. Variant label (e.g. Shopware 6)
+      const variant = (p.variants || []).find(v => countHits(v, ctx, 1).hits)?.label || "";
+
+      // 3. Detail ID pulled from a matching URL (first non-empty capture)
+      let detail = "";
+      if (p.detail?.rx) {
+        for (const u of rawUrls) {
+          const m = u.match(p.detail.rx);
+          const val = m?.slice(1).find(Boolean);
+          if (val) { detail = (p.detail.prefix || "") + val; break; }
+        }
+      }
+
+      out.push({
+        id: p.id,
+        label: variant || p.label,
+        meta: { signal, ...(variant && { variant }), ...(detail && { detail }) }
+      });
+    }
+    return out;
+  }
+
+  // --- AWIN COOKIE DETECTOR ---
+  // document.cookie only: HttpOnly (server-set S2S) cookies can't be seen from here
+  const AWC_MIN_TS  = 1262304000; // 2010-01-01
+  const RAW_CAP     = 200;
+
+  // Newest valid AWC in a value: { awc, mid, ts }
+  function parseAwc(value, awcRx) {
+    if (!awcRx) return null;
+    let best = null;
+    for (const m of value.matchAll(awcRx)) {
+      const ts = Number(m[2]);
+      const valid = ts >= AWC_MIN_TS && ts <= Date.now() / 1000 + 86400;
+      if (!best || (valid && (best.ts === null || ts > best.ts))) {
+        best = { awc: m[0], mid: m[1], ts: valid ? ts : null };
+      }
+    }
+    return best;
+  }
+
+  function readAwinCookies() {
+    const cfg = CFG.AWIN_COOKIES;
+    if (!cfg?.specs) return [];
+    const jar = readCookies();
+    const found = [];
+
+    for (const [name, raw] of jar) {
+      const spec = cfg.specs.find(s => s.name ? s.name === name : name.startsWith(s.prefix));
+      if (!spec) continue;
+
+      const value = safeDecode(raw);
+      const parsed = parseAwc(value, cfg.awcRx);
+      if (spec.requireAwc && !parsed) continue; // generic name, not an AWC
+      if (spec.valueRx && !spec.valueRx.test(value)) continue;
+
+      const nameMid = spec.prefix ? (name.slice(spec.prefix.length).match(/^\d+/)?.[0] || "") : "";
+      found.push({
+        name,
+        label: spec.label,
+        kind: spec.kind,
+        setBy: spec.setBy,
+        ...(spec.sn && { sn: true }),
+        ...(spec.needsClick && { needsClick: true }),
+        nameMid,
+        valueMid: parsed?.mid || "",
+        ts: parsed?.ts ?? null,
+        awc: parsed?.awc || "",
+        raw: parsed ? "" : value.slice(0, RAW_CAP)
+      });
+    }
+
+    // Generic "source" only counts next to a real Awin click cookie
+    const hasClick = found.some(c => c.kind === "click");
+    return found
+      .filter(c => !c.needsClick || hasClick)
+      .map(({ needsClick, ...c }) => c);
+  }
+
   // --- CONSENT DETECTOR ---
   // Cookie parsers: return { categories: { label: true|false|null }, interacted? } or null. Never guess.
   const CONSENT_PARSERS = {
@@ -390,6 +552,8 @@
   }
 
   // MAIN EXECUTION
+  let awinRecheckFor = ""; // URL that already had its one-shot Awin cookie recheck
+
   async function detectAll() {
 
     if (!chrome.runtime?.id) {
@@ -411,7 +575,20 @@
     if (env.woo) items.push({ id: "woocommerce", label: "WooCommerce" });
     if (env.adobe) items.push({ id: "adobe_launch", label: "Adobe Launch" });
     if (env.tealium) items.push({ id: "tealium", label: env.tealium });
-    if (env.dwinUrls.length) items.push({ id: "dwin1", label: env.dwinUrls[0], meta: { all: env.dwinUrls } });
+    items.push(...detectPlatforms(env)); // eComm plugins, custom platforms, TMS / providers
+
+    // Awin MasterTag + first-party Awin cookies (icon next to the MID chip)
+    const awCookies = readAwinCookies();
+    if (env.dwinUrls.length) {
+      items.push({ id: "dwin1", label: env.dwinUrls[0], meta: { all: env.dwinUrls, ...(awCookies.length && { cookies: awCookies }) } });
+      // MasterTag writes its cookie after it loads: look once more per URL
+      if (!awCookies.length && awinRecheckFor !== location.href) {
+        awinRecheckFor = location.href;
+        setTimeout(run, 3000);
+      }
+    } else if (awCookies.some(c => c.kind !== "channel")) {
+      items.push({ id: "dwin1", label: "", meta: { all: [], cookies: awCookies, noScript: true } });
+    }
 
     // Consent: Glance reads meta.summary, Dock reads meta.details
     const consent = detectConsent(env.scriptUrls);
@@ -456,10 +633,15 @@
     });
   }
 
-  const run = () => detectAll().catch(e => console.error("[Awin Helper] Fatal Run Error:", e));
+  const run = () => {
+    if (document.prerendering) return; // hidden prerender (e.g. Google top result): wait for activation
+    detectAll().catch(e => console.error("[Awin Helper] Fatal Run Error:", e));
+  };
 
   //EVENT LISTENERS
-  if (document.readyState === "loading") {
+  if (document.prerendering) {
+    document.addEventListener("prerenderingchange", run, { once: true });
+  } else if (document.readyState === "loading") {
     document.addEventListener("DOMContentLoaded", run, { once: true });
   } else {
     run();
