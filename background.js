@@ -1,6 +1,37 @@
 // Copyright (c) 2023-2026 Andrew Niziolek
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
+// --- Shared modules (classic service worker) ---
+try { importScripts("scripts/telemetry/analyticsConfig.js"); } catch { /* absent -> analytics off */ }
+try {
+  importScripts("scripts/markets.js", "scripts/settings.js", "scripts/telemetry/identity.js",
+                "scripts/telemetry/flags.js", "scripts/techConfig.js", "scripts/trackingDetect.js",
+                "scripts/telemetry/analytics.js");
+} catch (e) {
+  // never let a shared module take down tab groups, badge and detection
+  console.warn("[AWH analytics] shared modules failed to load; analytics off", e?.name || "Error");
+}
+
+const track = typeof self.awhTrackInternal === "function" ? self.awhTrackInternal : async () => {};
+
+// --- Usage analytics (scripts/telemetry/analytics.js validates and no-ops when off) ---
+chrome.runtime.onMessage.addListener((msg) => {
+  if (msg?.type !== "AWH_TRACK") return;
+  track(msg.name, msg.params || {});
+  // no sendResponse: fire-and-forget
+});
+
+chrome.runtime.onInstalled.addListener((details) => {
+  if (details.reason === "install" || details.reason === "update") {
+    track("ext_lifecycle", { result: details.reason });
+  }
+});
+
+self.addEventListener("unhandledrejection", e => track("extension_error", {
+  where:  "background",
+  result: String(e.reason?.name || "Error").slice(0, 40)
+}));
+
 // New update page popup.
 let disableUpdatePopup = "0";
 chrome.runtime.onInstalled.addListener((details) => {

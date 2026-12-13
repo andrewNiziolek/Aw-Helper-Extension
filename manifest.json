@@ -44,7 +44,7 @@
     {
       "matches": ["*://*.lightning.force.com/*"],
       "css": ["css/panel-global.css"],
-      "js": ["scripts/bootstrap.js"],
+      "js": ["scripts/telemetry/track.js", "scripts/settings.js", "scripts/bootstrap.js"],
       "run_at": "document_idle"
     },
     {
