@@ -16,6 +16,12 @@ self.AWH_REVIEW_MAPS = Object.freeze({
   TAG_MANAGER_MAP:   AWH_TAG_MANAGER_MAP
 });
 
+// Detector slug: techConfig name lowercased, non-alphanumerics -> "_".
+// Shared by the detection_feedback allowlist (analytics.js) and the pick list (feedback.js).
+self.awhDetectorSlug = function awhDetectorSlug(name = "") {
+  return String(name).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+};
+
 // Magento admin lives at /admin/ or /index.php/admin/ (custom admin_xyz paths included)
 const AWH_MAGENTO_ADMIN_RX = /^\/(index\.php\/)?admin(_[a-z0-9]+)?(\/|$)/i;
 

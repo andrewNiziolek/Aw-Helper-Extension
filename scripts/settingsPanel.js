@@ -109,6 +109,8 @@ function stBuildMarkup() {
       ${stToggleRow("awh_analytics_enabled", "Share anonymous usage stats")}
       <p class="settingsHelp">${stEscape(ST_PRIVACY_TEXT)}</p>
       <a href="#" class="settingsLink" id="settingsPrivacyLink">What's sent?</a>
+      ${stToggleRow("awh_feedback_enabled", "Show feedback prompts")}
+      <p class="settingsHelp">Also hidden when usage stats are off.</p>
     </div>`;
 }
 

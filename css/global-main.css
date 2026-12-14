@@ -552,3 +552,141 @@ body{
 }
 
 .settingsLink:hover { color: var(--link-hover); }
+
+/* --- Feedback (scripts/telemetry/feedback.js), Dock only; static styling --- */
+/* Detection rows reserve a fixed slot for the "Wrong?" flag so alignment never changes */
+.dockRow.has-fb { grid-template-columns: 24px 1fr auto 20px; }
+
+.awhFlagSlot {
+  display: inline-flex;
+  width: 20px;
+  height: 20px;
+}
+
+.awhFlagBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--awh-text-muted);
+  opacity: .35;
+  cursor: pointer;
+  transition: opacity .2s, color .2s;
+}
+
+.dockRow:hover .awhFlagBtn,
+.awhFlagBtn:focus-visible { opacity: 1; }
+
+.awhFlagBtn:hover { color: var(--awh-accent); }
+.awhFlagBtn:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 1px; }
+
+.awhFlagBtn.is-sent,
+.awhFlagBtn.is-sent:hover {
+  color: var(--awh-accent);
+  opacity: 1;
+  cursor: default;
+}
+
+/* "Something missing?" pick list below the detection rows */
+.awhFbMissing {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.awhFbMissing__open {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--link-color);
+  cursor: pointer;
+}
+
+.awhFbMissing__open:hover { color: var(--link-hover); }
+
+.awhFbMissing__select {
+  height: 25px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--input-text);
+  background-color: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 5px;
+}
+
+.awhFbMissing__select:focus { outline: none; box-shadow: var(--input-focus-ring); }
+
+.awhFbMissing__btn,
+.awhFbBar__btn {
+  padding: 2px 10px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text-primary);
+  background: transparent;
+  border: 1.5px solid var(--border-base);
+  border-radius: 25px;
+  cursor: pointer;
+  transition: border-color .2s, color .2s;
+}
+
+.awhFbMissing__btn:hover,
+.awhFbBar__btn:hover {
+  border-color: var(--color-orange-dark);
+  color: var(--awh-accent);
+}
+
+/* "Was this helpful?" bar, pinned to the bottom of the surface */
+.awhFbBar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 16px;
+  font-size: 13px;
+  color: var(--text-primary);
+  background-color: var(--awh-surface);
+  border-top: 1px solid var(--awh-border);
+  box-shadow: var(--shadow-sm);
+}
+
+.awhFbBar__text { margin-right: 4px; }
+.awhFbBar__close { margin-left: 8px; }
+
+html.is-fb-open body { padding-bottom: 48px; }
+
+/* "Thanks" toast */
+.awhToast {
+  position: fixed;
+  left: 50%;
+  bottom: 56px;
+  z-index: 11;
+  transform: translateX(-50%);
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--text-inverse);
+  background-color: var(--bg-tooltip);
+  border-radius: 3px;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .2s;
+  pointer-events: none;
+}
+
+.awhToast.is-visible {
+  opacity: 1;
+  visibility: visible;
+}

@@ -62,6 +62,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true; // async
 });
 
+// --- Feedback gate (scripts/telemetry/feedback.js): prompts only when events would really send ---
+chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+  if (msg?.type !== "AWH_ANALYTICS_ACTIVE") return;
+  (async () => {
+    let active = false;
+    try {
+      if (typeof self.awhAnalyticsActive === "function") active = (await self.awhAnalyticsActive()) === true;
+    } catch (e) {
+      console.warn("[AWH analytics] status lookup failed", e?.name || "Error");
+    }
+    sendResponse({ active });
+  })();
+  return true; // async
+});
+
 // New update page popup (Settings -> General -> Show update notes after updates)
 chrome.runtime.onInstalled.addListener(async (details) => {
   if (details.reason !== "update") return;

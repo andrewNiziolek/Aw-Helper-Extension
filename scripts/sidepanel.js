@@ -38,6 +38,7 @@ let dockAwinMID  = "";
 let dockSFMID    = ""; // MID published by the Salesforce tab (bootstrap.js -> background.js)
 let refreshSeq   = 0; // bumps on every refresh so stale async results get dropped
 let dockCookiesOpen = false; // Awin cookies dropdown stays open across re-renders
+let dkLastItems  = null; // last rendered detections; re-rendered once feedback flags are allowed
 
 // --- HELPERS ---
 function dkTrack(name, params){ if (typeof awhTrack === "function") awhTrack(name, params); }
@@ -243,11 +244,13 @@ function renderTechReadout(items) {
     const hasSub = subRow || detailRow || cookieDrop;
     const varAttr = it.meta?.variant ? ` data-awh-variant="${escapeHTML(it.meta.variant)}"` : ""; // picks variant doc link (chipLinks.js)
     const chip = `<span class="chip ${chipClass}" id="${configKey}Chip"${varAttr}>${escapeHTML(chipText)}</span>`;
+    const fbSlot = typeof awhFeedbackFlagSlot === "function" ? awhFeedbackFlagSlot(configKey) : ""; // "Wrong?" flag (feedback.js)
     return `
-      <div class="dockRow${hasSub ? " has-sub" : ""}" id="${configKey}Display">
+      <div class="dockRow${hasSub ? " has-sub" : ""}${fbSlot ? " has-fb" : ""}" id="${configKey}Display">
         <div class="dockRow__icon">${tech.svg}</div>
         <p class="dockRow__name" id="${configKey}Text">${escapeHTML(tech.name)}</p>
         ${cookieBadge ? `<span class="dockRow__end">${cookieBadge}${chip}</span>` : chip}
+        ${fbSlot}
       </div>${detailRow}${cookieDrop}${subRow}
     `;
   }).join("");
@@ -255,6 +258,9 @@ function renderTechReadout(items) {
   container.innerHTML = rows || `<p class="dockEmpty">No tags detected.</p>`;
   dkInitShopifyCopy(); // no-op when no Shopify URL was rendered
   dkInitCookieDropdown(); // binds once; later renders reuse the delegated listeners
+  if (typeof awhBindDetectionFeedback === "function") {
+    awhBindDetectionFeedback(container, items.map(it => ID_TO_CONFIG[it.id]).filter(Boolean));
+  }
 }
 
 // --- CONSENT & APP DETAIL HELPERS ---
@@ -361,12 +367,14 @@ function renderApp(items) {
 
 function renderDock(items) {
   const list = Array.isArray(items) ? items : [];
+  dkLastItems = list;
   renderTechReadout(list);
   renderConsent(list);
   renderApp(list);
 }
 
 function renderScanning() {
+  dkLastItems = null; // nothing for the feedback re-render to restore
   const container = document.getElementById("techContainer");
   const consentEl = document.getElementById("dockConsent");
   const appEl = document.getElementById("dockApp");
@@ -377,6 +385,7 @@ function renderScanning() {
 }
 
 function renderRestricted() {
+  dkLastItems = null;
   const container = document.getElementById("techContainer");
   const consentEl = document.getElementById("dockConsent");
   const appEl = document.getElementById("dockApp");
@@ -630,6 +639,11 @@ async function initDock() {
   });
 
   refreshDock();
+
+  // Feedback flags (feedback.js): fill the row slots once the gate opens
+  if (typeof awhFeedbackGate === "function") {
+    awhFeedbackGate().then((isOpen) => { if (isOpen && dkLastItems) renderTechReadout(dkLastItems); });
+  }
 }
 
 initDock();

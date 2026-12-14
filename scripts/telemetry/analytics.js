@@ -34,13 +34,12 @@ const TAG_MANAGER_MAP   = self.AWH_REVIEW_MAPS?.TAG_MANAGER_MAP || {};
 const PLATFORM_VALUES = TECH_KEYS.filter(k => !NON_PLATFORM_KEYS.includes(k)).map(k => k.toLowerCase());
 const CMP_VALUES      = (globalThis.AWH_DETECT_CONFIG?.CONSENT_PROVIDERS || []).map(p => p.id).filter(Boolean);
 
-// Detector slug: techConfig name lowercased, non-alphanumerics -> "_" (shared with feedback in 1f)
-function awhDetectorSlug(name = "") {
-  return String(name).toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
-}
-const DETECTOR_VALUES = TECH_KEYS.map(k => awhDetectorSlug(TECH_CONFIG[k]?.name)).filter(Boolean);
+// Detector slug from telemetry/reviewContext.js, so the feedback pick list and this allowlist can't drift
+const DETECTOR_VALUES = typeof self.awhDetectorSlug === "function"
+  ? TECH_KEYS.map(k => self.awhDetectorSlug(TECH_CONFIG[k]?.name)).filter(Boolean)
+  : [];
 
-self.AWH_ANALYTICS_MAPS = Object.freeze({ NON_PLATFORM_KEYS, TAG_MANAGER_MAP, awhDetectorSlug });
+self.AWH_ANALYTICS_MAPS = Object.freeze({ NON_PLATFORM_KEYS, TAG_MANAGER_MAP });
 
 const SURFACES = ["popup", "sidepanel", "salesforce", "background"];
 
@@ -234,7 +233,8 @@ async function noteAudience(name, params) {
 }
 
 // --- SEND ---
-async function track(name, params = {}) {
+// Named gaTrack, not track: importScripts files share the SW global scope, and background.js has `const track`
+async function gaTrack(name, params = {}) {
   try {
     await noteAudience(name, params); // local only; recorded even when analytics is off
     if (!(await isEnabled())) return;
@@ -295,4 +295,5 @@ async function track(name, params = {}) {
   }
 }
 
-self.awhTrackInternal = track;
+self.awhTrackInternal   = gaTrack;
+self.awhAnalyticsActive = isEnabled; // config present + user opted in (feedback.js gates prompts on it)
