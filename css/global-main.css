@@ -285,3 +285,270 @@ body{
 .st3{fill:#DE0732;}
 .st4{fill:#DE0733;}
 .st5{fill:#CC1D46;}
+/* --- Settings (scripts/settingsPanel.js), Dock only --- */
+
+.settingsBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--awh-text-secondary);
+  cursor: pointer;
+  transition: background-color 0.2s, color 0.2s;
+}
+
+.settingsBtn:hover,
+.settingsBtn.is-active {
+  color: var(--awh-text-primary);
+  background-color: var(--awh-bg-secondary);
+}
+
+.settingsBtn:focus-visible {
+  outline: none;
+  box-shadow: var(--input-focus-ring);
+}
+
+/* Fills the space .panel-body leaves while open */
+.settingsPanel {
+  box-sizing: border-box;
+  flex: 1;
+  padding: 16px;
+  text-align: left;
+  color: var(--text-primary);
+  overflow-y: auto;
+}
+
+.settingsHead {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.settingsHead__title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.settingsBack {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 400;
+  padding: 4px 10px;
+  color: var(--awh-accent);
+  background: none;
+  border: 1.5px solid var(--color-orange-base);
+  border-radius: 25px;
+  cursor: pointer;
+  transition: 0.2s;
+}
+
+.settingsBack:hover {
+  color: var(--awh-text-on-accent);
+  background-color: var(--color-orange-light);
+}
+
+.settingsBack:focus-visible {
+  outline: none;
+  box-shadow: var(--input-focus-ring);
+}
+
+.settingsGroup {
+  background-color: var(--bg-surface);
+  border-radius: 5px;
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  box-shadow: var(--awh-shadow-row);
+}
+
+.settingsGroup__title {
+  margin: 0 0 6px 0;
+  padding-bottom: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.settingsRow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  min-height: 32px;
+  font-size: 14px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.settingsRow__label { flex: 1; }
+
+/* "?" help icon beside a setting label; tooltip left-anchored so it can't clip at the panel edge */
+.settingsTip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  margin-left: 4px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--text-secondary);
+  border: 1px solid var(--border-base);
+  border-radius: var(--radius-round);
+  vertical-align: middle;
+  cursor: help;
+}
+
+.settingsTip.tooltip::after {
+  top: 125%; /* opens downward: the panel scrolls, so an upward tooltip would clip at its top */
+  bottom: auto;
+  left: 0;
+  transform: none;
+  text-align: left;
+}
+
+.settingsTip:focus-visible {
+  outline: none;
+  box-shadow: var(--input-focus-ring);
+}
+
+.settingsTip:focus-visible::after {
+  opacity: 1;
+  visibility: visible;
+}
+
+.settingsSelect {
+  font-family: inherit;
+  font-size: 13px;
+  height: 25px;
+  padding: 0 6px;
+  color: var(--input-text);
+  background-color: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 5px;
+}
+
+.settingsSelect:focus-visible {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: var(--input-focus-ring);
+}
+
+/* Toggle switch: static, checked = success green */
+.awhToggle {
+  position: relative;
+  display: inline-block;
+  flex-shrink: 0;
+  width: 36px;
+  height: 20px;
+}
+
+.awhToggle input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.awhToggle__track {
+  position: absolute;
+  inset: 0;
+  border-radius: 34px;
+  background-color: var(--awh-border-strong);
+  transition: background-color 0.2s;
+  pointer-events: none;
+}
+
+.awhToggle__track::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-round);
+  background-color: var(--color-white);
+  transition: transform 0.2s;
+}
+
+.awhToggle input:checked + .awhToggle__track { background-color: var(--color-success); }
+.awhToggle input:checked + .awhToggle__track::before { transform: translateX(16px); }
+.awhToggle input:focus-visible + .awhToggle__track { box-shadow: var(--input-focus-ring); }
+
+/* Tab group link lists */
+.settingsLinks {
+  margin-top: 6px;
+  border-radius: 5px;
+  background-color: var(--bg-surface-alt);
+}
+
+.settingsLinks__summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 10px;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+  list-style: none;
+}
+
+.settingsLinks__summary::-webkit-details-marker { display: none; }
+.settingsLinks__summary::after { content: "+"; margin-left: 8px; color: var(--text-secondary); }
+.settingsLinks[open] > .settingsLinks__summary::after { content: "−"; }
+
+.settingsLinks__count {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 300;
+  color: var(--text-secondary);
+}
+
+.settingsLinks__body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 0 10px 8px 10px;
+}
+
+.settingsCheck {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 400;
+  cursor: pointer;
+}
+
+.settingsCheck input {
+  margin: 0;
+  accent-color: var(--color-success);
+}
+
+.settingsHelp {
+  margin: 4px 0 6px 0;
+  font-size: 12px;
+  font-weight: 300;
+  color: var(--text-secondary);
+}
+
+.settingsLink {
+  font-size: 12px;
+  color: var(--link-color);
+}
+
+.settingsLink:hover { color: var(--link-hover); }

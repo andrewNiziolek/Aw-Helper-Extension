@@ -27,11 +27,9 @@ const DOW_NAMES = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
 // --- ALLOWLIST SOURCES (generated from detection config so new detectors can't drift) ---
 const TECH_KEYS = (typeof TECH_CONFIG === "object" && TECH_CONFIG) ? Object.keys(TECH_CONFIG) : [];
 
-// TECH_CONFIG keys that are not e-commerce platforms
-const NON_PLATFORM_KEYS = ["awc", "consent", "launch", "gtm", "gtSS", "tealium"];
-
-// TECH_CONFIG key -> tag_manager value (R4a)
-const TAG_MANAGER_MAP = { gtm: "gtm", gtSS: "gtm_ss", tealium: "tealium", launch: "adobe_launch" };
+// One shared mapping with the review_context builder (scripts/telemetry/reviewContext.js)
+const NON_PLATFORM_KEYS = self.AWH_REVIEW_MAPS?.NON_PLATFORM_KEYS || [];
+const TAG_MANAGER_MAP   = self.AWH_REVIEW_MAPS?.TAG_MANAGER_MAP || {};
 
 const PLATFORM_VALUES = TECH_KEYS.filter(k => !NON_PLATFORM_KEYS.includes(k)).map(k => k.toLowerCase());
 const CMP_VALUES      = (globalThis.AWH_DETECT_CONFIG?.CONSENT_PROVIDERS || []).map(p => p.id).filter(Boolean);
@@ -216,9 +214,29 @@ function filterParams(name, params) {
   return out;
 }
 
+// --- AUDIENCE (R5): remember locally once an Awin-only workflow is used ---
+const AWIN_WORKFLOW_TOOLS = ["new_impl_tabs", "internal_review_tabs", "sf_fill", "sf_mid_link"];
+const AWIN_WORKFLOW_PAGES = ["awin_ui", "salesforce"];
+let seenAwinNoted = false; // per SW lifetime; storage holds the real flag
+
+async function noteAudience(name, params) {
+  if (seenAwinNoted) return;
+  const isAwin = (name === "tool_used" && AWIN_WORKFLOW_TOOLS.includes(params?.tool))
+    || (name === "review_context" && AWIN_WORKFLOW_PAGES.includes(params?.page_kind));
+  if (!isAwin) return;
+  try {
+    const { awh_seen_awin_workflow } = await chrome.storage.local.get("awh_seen_awin_workflow");
+    if (awh_seen_awin_workflow !== true) await chrome.storage.local.set({ awh_seen_awin_workflow: true });
+    seenAwinNoted = true;
+  } catch (e) {
+    console.warn("[AWH analytics] audience flag not saved", e?.name || "Error");
+  }
+}
+
 // --- SEND ---
 async function track(name, params = {}) {
   try {
+    await noteAudience(name, params); // local only; recorded even when analytics is off
     if (!(await isEnabled())) return;
 
     if (typeof name !== "string" || !/^[a-z_]+$/.test(name) || name.length > GA_MAX_EVENT_NAME

@@ -24,6 +24,17 @@ let menuAbort = null; // aborts the document-level menu listeners when the panel
 // --- HELPERS ---
 function isMID(value) { return /^\d+$/.test(String(value || "")) && String(value) !== "0"; }
 
+// Usage stats: same path awhStartIR uses (the SW validates against the allowlist; no MID is sent)
+function sfTool(tool) {
+  try {
+    chrome.runtime.sendMessage({ type: "AWH_TRACK", name: "tool_used", params: { tool, surface: "salesforce" } }, () => {
+      void chrome.runtime.lastError; // SW sends no response
+    });
+  } catch {
+    // extension context invalidated (extension reloaded); drop the event
+  }
+}
+
 // Opens the full IR tab group (background.js createIRTabs)
 function awhStartIR(mid) {
   if (!isMID(mid)) return;
@@ -31,6 +42,7 @@ function awhStartIR(mid) {
     chrome.runtime.sendMessage({ action: "createIRTabs", mid: String(mid) }, () => {
       void chrome.runtime.lastError; // background asleep or reloaded; nothing to report
     });
+    sfTool("internal_review_tabs");
   } catch {
     // extension context invalidated (extension reloaded); page needs a refresh
   }
@@ -333,6 +345,7 @@ export function decorateTseMids() {
     linkEl.rel = "noopener noreferrer";
     linkEl.title = "Jump to the UI.";
     linkEl.dataset.awhMidLink = value;
+    linkEl.addEventListener("click", () => sfTool("sf_mid_link"));
 
     el.replaceWith(linkEl);
   });

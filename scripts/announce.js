@@ -49,6 +49,12 @@ async function initAnnouncement(testItems = null) {
   valid.sort((a,b)=> (rank[b.class]||0)-(rank[a.class]||0) || Date.parse(b.ts||0)-Date.parse(a.ts||0));
   const it = valid[0];
 
+  // Usage stats: id only; testAnnouncement() items (debug-*) are skipped
+  const isTrackable = typeof it.id === "string" && !it.id.startsWith("debug-");
+  if (isTrackable && typeof awhTrackOnce === "function") {
+    awhTrackOnce("ann_" + it.id, "announcement_view", { ann_id: it.id });
+  }
+
   const type = (it.class === "critical" || it.class === "warning") ? it.class : "info";
   const chipText = CHIP_TEXT[type] || CHIP_TEXT.info;
   const iconHref = ICON_MAP[type] || ICON_MAP.info;
@@ -131,6 +137,7 @@ async function initAnnouncement(testItems = null) {
     const { awh_dismissedAnnIds: dismissedAnnIds = [] } = await chrome.storage.local.get("awh_dismissedAnnIds");
     const next = Array.from(new Set([...(dismissedAnnIds||[]), it.id]));
     await chrome.storage.local.set({ awh_dismissedAnnIds: next });
+    if (isTrackable && typeof awhTrack === "function") awhTrack("announcement_dismiss", { ann_id: it.id });
 
     more.classList.remove("is-open");
     mount.classList.remove("is-visible", "is-info", "is-warning", "is-critical");

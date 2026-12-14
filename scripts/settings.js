@@ -3,15 +3,14 @@
 
 // scripts/settings.js — settings registry (table R1 in PLAN.md)
 // Loaded by popup, Dock, the Salesforce content script and the service worker (attach to self).
-// Every default reproduces 3.0 behavior.
+// Every default reproduces 3.0 behavior, except awh_tabs_focus_first (on by default from 3.1).
 
 self.AWH_SETTINGS_DEFAULTS = Object.freeze({
   awh_market:             "unset",
   awh_show_update_page:   true,
   awh_feature_sf_panel:   true,
   awh_feature_badge:      true,
-  awh_feature_glance:     true,
-  awh_tabs_focus_first:   false,
+  awh_tabs_focus_first:   true,
   awh_tabs_disabled_impl: [],
   awh_tabs_disabled_ir:   [],
   awh_clip_autoclear:     "off",
@@ -21,7 +20,7 @@ self.AWH_SETTINGS_DEFAULTS = Object.freeze({
 
 const AWH_CLIP_AUTOCLEAR_VALUES = ["off", "1h", "8h", "24h"];
 
-// IDs are checked against AWH_TAB_LISTS once scripts/tabLists.js exists (phase 1c)
+// IDs are checked against AWH_TAB_LISTS wherever scripts/tabLists.js is loaded
 function awhIsTabIdList(value, listName) {
   if (!Array.isArray(value) || !value.every(v => typeof v === "string")) return false;
   const list = self.AWH_TAB_LISTS?.[listName];
@@ -36,7 +35,6 @@ const AWH_SETTINGS_VALIDATORS = {
   awh_show_update_page:   v => typeof v === "boolean",
   awh_feature_sf_panel:   v => typeof v === "boolean",
   awh_feature_badge:      v => typeof v === "boolean",
-  awh_feature_glance:     v => typeof v === "boolean",
   awh_tabs_focus_first:   v => typeof v === "boolean",
   awh_tabs_disabled_impl: v => awhIsTabIdList(v, "impl"),
   awh_tabs_disabled_ir:   v => awhIsTabIdList(v, "ir"),
@@ -89,6 +87,15 @@ self.awhSetSetting = async function awhSetSetting(key, value) {
     });
   }
   return true;
+};
+
+// Clipboard auto-clear: true when the saved clipboard is older than the chosen duration
+const AWH_CLIP_AUTOCLEAR_MS = { "1h": 3.6e6, "8h": 2.88e7, "24h": 8.64e7 };
+
+self.awhClipExpired = function awhClipExpired(mode, savedAt) {
+  const maxAge = AWH_CLIP_AUTOCLEAR_MS[mode];
+  if (!maxAge || typeof savedAt !== "number" || !savedAt) return false;
+  return Date.now() - savedAt > maxAge;
 };
 
 // cb(changes) gets only registry keys: { key: { oldValue, newValue } }

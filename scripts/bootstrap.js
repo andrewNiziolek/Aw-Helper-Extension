@@ -15,6 +15,8 @@
   let handleTimeout = null;
   let isHandling = false; // Flag to prevent concurrent executions of handleStateChange
   let lastPublishedMid; // undefined until the first publish so a null is still sent once
+  let sfPanelEnabled = true; // Settings -> Features -> Salesforce case panel (only the panel is gated)
+  let lastMidCaseId = null; // case whose MID was already looked up and published
 
   console.log('[Awin Helper] Bootstrapper v5.2 (Case panel + TSE links) initializing...');
 
@@ -83,8 +85,17 @@
     try {
       //Scenario 1: We are on a Case Page
       if (caseIdOnPage) {
-        // If the panel isn't injected OR it's injected for the wrong case
-        if (currentInjectedCaseId !== caseIdOnPage) {
+        // 1a. Panel turned off in Settings: no panel, but Dock auto fill still gets the MID
+        if (!sfPanelEnabled) {
+          if (lastMidCaseId !== caseIdOnPage) {
+            lastMidCaseId = caseIdOnPage;
+            const mid = await mod.findMidOnPage();
+            if (getCaseIdFromPath() === caseIdOnPage) publishMid(mid);
+            else lastMidCaseId = null; // navigated away mid-search; look up again next time
+          }
+        }
+        // 1b. If the panel isn't injected OR it's injected for the wrong case
+        else if (currentInjectedCaseId !== caseIdOnPage) {
           console.log(`[Awin Helper] State change detected: Need panel for Case ${caseIdOnPage}.`);
 
           // Remove any existing panel first (important when switching cases)
@@ -105,6 +116,8 @@
           }
 
           publishMid(mid);
+          lastMidCaseId = caseIdOnPage;
+          if (!sfPanelEnabled) return; // turned off in Settings during the MID search (finally resets isHandling)
 
           console.log(`[Awin Helper] Attempting injection for case: ${caseIdOnPage} with MID: ${mid}`);
           const success = mod.injectCasePanelOnce(mid); // Pass the found MID (or null)
@@ -121,6 +134,7 @@
       }
       //Scenario 2: We are NOT on a Case Page
       else {
+        lastMidCaseId = null;
         // If a panel *is* currently injected, remove it
         if (currentInjectedCaseId !== null) {
           console.log(`[Awin Helper] State change: Navigated away from case ${currentInjectedCaseId}. Removing panel.`);
@@ -172,8 +186,33 @@
     setTimeout(handleStateChange, HANDLE_DELAY_MS + 200);
   }
 
+  // --- Settings (scripts/settings.js runs before this content script) ---
+  async function onPanelSettingChanged(changes) {
+    const change = changes.awh_feature_sf_panel;
+    if (!change) return;
+    sfPanelEnabled = change.newValue !== false;
+    if (!sfPanelEnabled) {
+      const mod = await loadInjectionModule();
+      try { mod?.removeCasePanel(); } catch { /* panel already gone */ }
+      currentInjectedCaseId = null;
+    } else {
+      handleStateChange(); // inject now rather than waiting for the next mutation
+    }
+  }
+
+  async function initSettings() {
+    try {
+      if (typeof awhGetSettings === "function") {
+        sfPanelEnabled = (await awhGetSettings()).awh_feature_sf_panel !== false;
+      }
+      if (typeof awhOnSettingsChanged === "function") awhOnSettingsChanged(onPanelSettingChanged);
+    } catch {
+      // settings unavailable; keep the 3.0 default (panel on)
+    }
+  }
+
   // Initialization
   // Delay observer setup slightly to allow initial page elements to settle
-  setTimeout(startObserver, OBSERVER_START_DELAY_MS);
+  initSettings().finally(() => setTimeout(startObserver, OBSERVER_START_DELAY_MS));
 
 })();

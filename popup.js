@@ -36,9 +36,21 @@ const ID_TO_CONFIG = {
 const EASE_RANK  = { chipEasy: 0, chipModerate: 1, chipDifficult: 2 };
 const EASE_LABEL = { chipEasy: "Easy", chipModerate: "Moderate", chipDifficult: "Difficult" };
 
+const REVIEW_CONTEXT_WAIT_MS = 5000; // send "unknown" if detections haven't arrived by then
+
 let glanceWindowId = null;
 
 // --- HELPERS ---
+function glTrack(name, params){ if (typeof awhTrack === "function") awhTrack(name, params); }
+function glTool(tool){ glTrack("tool_used", { tool, surface: "popup" }); }
+
+// --- review_context: once per popup open, categories only (scripts/telemetry/reviewContext.js) ---
+function sendReviewContext(tab, items) {
+  if (typeof awhTrackOnce !== "function" || typeof awhBuildReviewContext !== "function") return;
+  const pageKind = awhPageKind(tab?.url || "");
+  awhTrackOnce(`rc_popup_${tab?.id}`, "review_context",
+    awhBuildReviewContext("popup", pageKind, items, ID_TO_CONFIG));
+}
 function escapeHTML(str) {
   return String(str ?? "").replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -247,7 +259,10 @@ function renderAwinUI(tab) {
   btnEl.disabled = !mid;
   if (btnEl.dataset.awBound) return;
   btnEl.dataset.awBound = "true";
-  btnEl.addEventListener("click", () => awOpenProviderArea(tab, mid));
+  btnEl.addEventListener("click", () => {
+    glTool("provider_area_open");
+    awOpenProviderArea(tab, mid);
+  });
 }
 
 // --- Shopify "click-to-copy" helper ---
@@ -282,6 +297,7 @@ function glInitShopifyCopy() {
     if (!value) return;
 
     await glCopyText(value);
+    glTool("copy_myshopify");
 
     const icon = document.getElementById("copyMyShopifyIcon");
     if (icon) icon.innerHTML = CHECK_SVG;
@@ -311,8 +327,12 @@ async function initGlance() {
   if (BLOCKLIST.some(d => url.includes(d))) {
     renderRestricted();
     if (awIsAwinUI(url)) renderAwinUI(tab); // detections don't apply, but the Provider Area jump does
+    sendReviewContext(tab, null); // page kind only; detections aren't shown here
     return;
   }
+
+  // review_context waits for the content script's report, then gives up with "unknown"
+  setTimeout(() => sendReviewContext(tab, null), REVIEW_CONTEXT_WAIT_MS);
 
   // hostname display
   const siteURLText = document.getElementById("siteURLText");
@@ -328,6 +348,7 @@ async function initGlance() {
   try {
     const obj = await chrome.storage.session.get(DET_KEY);
     cached = obj?.[DET_KEY]?.items || [];
+    if (obj?.[DET_KEY]) sendReviewContext(tab, cached); // reported (possibly empty) for this page
   } catch {
     // session storage unavailable; fall through to background
   }
@@ -338,7 +359,10 @@ async function initGlance() {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "session" || !changes[DET_KEY]) return;
     const items = changes[DET_KEY].newValue?.items;
-    if (items) renderGlance(items);
+    if (items) {
+      renderGlance(items);
+      sendReviewContext(tab, items);
+    }
   });
 
   // 3. Non-blocking background refresh (triggers a re-detect if cache is empty)
@@ -351,7 +375,10 @@ async function initGlance() {
       }
     );
   });
-  if (items?.length) renderGlance(items);
+  if (items?.length) {
+    renderGlance(items);
+    sendReviewContext(tab, items);
+  }
   else if (!cached.length) setTimeout(() => {
     // Nothing reported after a grace period: show the empty state
     const container = document.getElementById("techContainer");
@@ -361,6 +388,7 @@ async function initGlance() {
 
 // --- Open Dock ---
 async function openDock() {
+  glTool("dock_open"); // synchronous send: keeps the user gesture for sidePanel.open()
   try {
     // windowId is cached at init so open() normally runs with no prior await (keeps the user gesture)
     if (glanceWindowId === null) {
@@ -400,6 +428,7 @@ document.getElementById("attribText")?.addEventListener("click", openGitURL);
 document.getElementById("personalAttrib")?.addEventListener("click", openPersonalAttribURL);
 document.getElementById("openDockBtn")?.addEventListener("click", openDock);
 
+glTrack("surface_open", { surface: "popup" });
 initGlance();
 
 /**
