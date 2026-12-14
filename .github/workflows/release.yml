@@ -1,0 +1,70 @@
+name: Build release zip (draft)
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+# Never add pull_request / pull_request_target triggers: they could expose secrets.
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false # gh uses GH_TOKEN; keep the git token off disk next to the secret config
+
+      - name: Read version
+        id: ver
+        run: echo "version=$(jq -r .version manifest.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Tag must match manifest version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          if [ "${GITHUB_REF_NAME}" != "v${{ steps.ver.outputs.version }}" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match manifest version ${{ steps.ver.outputs.version }}"
+            exit 1
+          fi
+
+      - name: Write analytics config from secrets
+        env:
+          GA_MEASUREMENT_ID: ${{ secrets.GA_MEASUREMENT_ID }}
+          GA_API_SECRET: ${{ secrets.GA_API_SECRET }}
+        run: |
+          if [ -z "$GA_MEASUREMENT_ID" ] || [ -z "$GA_API_SECRET" ]; then
+            echo "::error::GA_MEASUREMENT_ID / GA_API_SECRET repo secrets are not set"
+            exit 1
+          fi
+          printf 'self.AWH_GA_CONFIG = { measurementId: "%s", apiSecret: "%s" };\n' \
+            "$GA_MEASUREMENT_ID" "$GA_API_SECRET" > scripts/telemetry/analyticsConfig.js
+          # Never cat/echo this file.
+
+      - name: Build zip (explicit include list)
+        run: |
+          ZIP="awin-helper-${{ steps.ver.outputs.version }}.zip"
+          zip -r "$ZIP" manifest.json background.js popup.html popup.js sidepanel.html \
+            LICENSE assets css fonts scripts \
+            -x 'scripts/telemetry/analyticsConfig.example.js' '*.DS_Store'
+          unzip -l "$ZIP" | grep -q 'scripts/telemetry/analyticsConfig.js' || { echo "::error::config missing from zip"; exit 1; }
+          echo "ZIP=$ZIP" >> "$GITHUB_ENV"
+
+      - name: Create or update DRAFT release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          TAG="v${{ steps.ver.outputs.version }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ZIP" --clobber
+          else
+            gh release create "$TAG" "$ZIP" --draft --target "$GITHUB_SHA" \
+              --title "Awin Helper $TAG" --generate-notes
+          fi

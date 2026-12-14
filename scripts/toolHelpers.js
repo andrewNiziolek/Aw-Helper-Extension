@@ -64,13 +64,17 @@ function enterControl(openCol, btnPoint, kbKey) {
 };
 
 // === Core Actions ===
+function thTool(tool){ if (typeof awhTrack === "function") awhTrack("tool_used", { tool, surface: "sidepanel" }); }
+
 function sendImplMID(MIDValue) {
     chrome.runtime.sendMessage({action: "createNITabs", mid: MIDValue });
+    thTool("new_impl_tabs");
     console.log("NewImpl Message Sent");
 }
 
 function sendIRMID(MIDValue) {
     chrome.runtime.sendMessage({ action: "createIRTabs", mid: MIDValue });
+    thTool("internal_review_tabs");
 }
 
 // === Pop-up Triggers===
@@ -112,6 +116,7 @@ function createtestTabs(MID) {
     const test_URL = `http://awin1.com/awclick.php?mid=${MID}&id=45628&clickref=TESTURLGen`;
 
     chrome.tabs.create({ url: test_URL});
+    thTool("test_url");
 }
 
 testURLBtn?.addEventListener("click", () => {

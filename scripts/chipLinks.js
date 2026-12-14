@@ -38,5 +38,15 @@ techContainer?.addEventListener("click", (e) => {
   if (!chip) return;
 
   const url = CHIP_DOCS_VARIANT[chip.id]?.[chip.dataset.awhVariant] || CHIP_DOCS[chip.id];
-  if (url) chrome.tabs.create({ url, active: false });
+  if (!url) return;
+  chrome.tabs.create({ url, active: false });
+
+  // Usage stats: the chip's TECH_CONFIG key only, never the URL
+  if (typeof awhTrack === "function") {
+    awhTrack("tool_used", {
+      tool:    "chip_link",
+      surface: document.documentElement.dataset.awhSurface || "popup",
+      value:   chip.id.replace(/Chip$/, "")
+    });
+  }
 });

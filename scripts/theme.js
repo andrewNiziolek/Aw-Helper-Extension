@@ -55,6 +55,7 @@ function bindThemeSwitches() {
     btnEl.dataset.themeBound = "1";
     btnEl.addEventListener("click", async () => {
       const mode = normalizeTheme(btnEl.dataset.themeValue);
+      if (mode !== currentTheme && typeof awhTrack === "function") awhTrack("theme_change", { mode });
       currentTheme = applyTheme(mode); // instant local feedback
       try {
         await chrome.storage.local.set({ [THEME_KEY]: mode });

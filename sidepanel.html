@@ -7,10 +7,19 @@
   https://github.com/andrewNiziolek/Aw-Helper-Extension
   Fingerprint: e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
 -->
-<html lang="en">
+<html lang="en" data-awh-surface="sidepanel">
 <head>
   <meta charset="UTF-8">
   <script src="scripts/theme.js"></script>
+  <script src="scripts/markets.js"></script>
+  <script src="scripts/settings.js"></script>
+  <script src="scripts/telemetry/identity.js"></script>
+  <script src="scripts/telemetry/track.js"></script>
+  <script src="scripts/telemetry/flagsClient.js"></script>
+  <script src="scripts/telemetry/reviewContext.js"></script>
+  <script src="scripts/telemetry/feedback.js"></script>
+  <script src="scripts/telemetry/consentPrompt.js"></script>
+  <script src="scripts/tabLists.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="icon" href="assets/icon.png" />
   <link rel="stylesheet" href="css/global-main.css">
@@ -32,6 +41,9 @@
         <button type="button" class="themeSwitch__btn" role="radio" data-theme-value="light">Light</button>
         <button type="button" class="themeSwitch__btn" role="radio" data-theme-value="dark">Dark</button>
       </div>
+      <button type="button" class="settingsBtn" id="settingsBtn" aria-label="Settings" aria-controls="settingsPanel" aria-expanded="false" title="Settings">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" focusable="false"><path fill="currentColor" d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.488.488 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.484.484 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z"/></svg>
+      </button>
       <p class="headVer">x.x</p>
     </div>
   </header>
@@ -39,6 +51,9 @@
 
   <!-- Main scrollable body -->
   <main class="panel-body">
+
+    <!-- One-time usage analytics prompt; empty once answered (consentPrompt.js) -->
+    <div id="awhConsentMount"></div>
 
     <!-- Awin UI: jump to the active advertiser's Provider Area (awinUI.js) -->
     <section class="inner-card dockCard is-hidden" id="dockAwin">
@@ -139,8 +154,12 @@
 
   </main>
 
+  <!-- Settings: replaces .panel-body while open (settingsPanel.js) -->
+  <section class="settingsPanel is-hidden" id="settingsPanel" aria-label="Settings"></section>
+
   <script src="scripts/techConfig.js"></script>
   <script src="scripts/awinUI.js"></script>
+  <script src="scripts/settingsPanel.js"></script>
   <script src="scripts/sidepanel.js"></script>
   <script src="scripts/clipSaver.js"></script>
   <script src="scripts/toolHelpers.js"></script>

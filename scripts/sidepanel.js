@@ -27,17 +27,31 @@ const ID_TO_CONFIG = {
   "wix":           "wix"
 };
 
-const EMPTY_GRACE_MS = 2500;
+const EMPTY_GRACE_MS         = 2500;
+const REVIEW_CONTEXT_WAIT_MS = 5000; // send "unknown" if detections haven't arrived by then
 
 let dockWindowId = null;
 let dockTabId    = null;
+let dockTab      = null; // latest active tab (review_context classifies its URL, then drops it)
 let dockAwinTab  = null; // Awin UI tab + MID the Provider Area button acts on
 let dockAwinMID  = "";
 let dockSFMID    = ""; // MID published by the Salesforce tab (bootstrap.js -> background.js)
 let refreshSeq   = 0; // bumps on every refresh so stale async results get dropped
 let dockCookiesOpen = false; // Awin cookies dropdown stays open across re-renders
+let dkLastItems  = null; // last rendered detections; re-rendered once feedback flags are allowed
 
 // --- HELPERS ---
+function dkTrack(name, params){ if (typeof awhTrack === "function") awhTrack(name, params); }
+function dkTool(tool){ dkTrack("tool_used", { tool, surface: "sidepanel" }); }
+
+// review_context: once per tab per Dock open, categories only (scripts/telemetry/reviewContext.js)
+function dkSendReviewContext(tab, items) {
+  if (!tab || tab.id !== dockTabId) return; // user moved on before detections arrived
+  if (typeof awhTrackOnce !== "function" || typeof awhBuildReviewContext !== "function") return;
+  awhTrackOnce(`rc_sidepanel_${tab.id}`, "review_context",
+    awhBuildReviewContext("sidepanel", awhPageKind(tab.url || ""), items, ID_TO_CONFIG));
+}
+
 function escapeHTML(str) {
   return String(str ?? "").replace(/[&<>"']/g, c => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
@@ -230,11 +244,13 @@ function renderTechReadout(items) {
     const hasSub = subRow || detailRow || cookieDrop;
     const varAttr = it.meta?.variant ? ` data-awh-variant="${escapeHTML(it.meta.variant)}"` : ""; // picks variant doc link (chipLinks.js)
     const chip = `<span class="chip ${chipClass}" id="${configKey}Chip"${varAttr}>${escapeHTML(chipText)}</span>`;
+    const fbSlot = typeof awhFeedbackFlagSlot === "function" ? awhFeedbackFlagSlot(configKey) : ""; // "Wrong?" flag (feedback.js)
     return `
-      <div class="dockRow${hasSub ? " has-sub" : ""}" id="${configKey}Display">
+      <div class="dockRow${hasSub ? " has-sub" : ""}${fbSlot ? " has-fb" : ""}" id="${configKey}Display">
         <div class="dockRow__icon">${tech.svg}</div>
         <p class="dockRow__name" id="${configKey}Text">${escapeHTML(tech.name)}</p>
         ${cookieBadge ? `<span class="dockRow__end">${cookieBadge}${chip}</span>` : chip}
+        ${fbSlot}
       </div>${detailRow}${cookieDrop}${subRow}
     `;
   }).join("");
@@ -242,6 +258,9 @@ function renderTechReadout(items) {
   container.innerHTML = rows || `<p class="dockEmpty">No tags detected.</p>`;
   dkInitShopifyCopy(); // no-op when no Shopify URL was rendered
   dkInitCookieDropdown(); // binds once; later renders reuse the delegated listeners
+  if (typeof awhBindDetectionFeedback === "function") {
+    awhBindDetectionFeedback(container, items.map(it => ID_TO_CONFIG[it.id]).filter(Boolean));
+  }
 }
 
 // --- CONSENT & APP DETAIL HELPERS ---
@@ -348,12 +367,14 @@ function renderApp(items) {
 
 function renderDock(items) {
   const list = Array.isArray(items) ? items : [];
+  dkLastItems = list;
   renderTechReadout(list);
   renderConsent(list);
   renderApp(list);
 }
 
 function renderScanning() {
+  dkLastItems = null; // nothing for the feedback re-render to restore
   const container = document.getElementById("techContainer");
   const consentEl = document.getElementById("dockConsent");
   const appEl = document.getElementById("dockApp");
@@ -364,6 +385,7 @@ function renderScanning() {
 }
 
 function renderRestricted() {
+  dkLastItems = null;
   const container = document.getElementById("techContainer");
   const consentEl = document.getElementById("dockConsent");
   const appEl = document.getElementById("dockApp");
@@ -451,6 +473,7 @@ function dkInitShopifyCopy() {
     if (!value) return;
 
     await dkCopyText(value);
+    dkTool("copy_myshopify");
 
     const icon = document.getElementById("copyMyShopifyIcon");
     if (icon) icon.innerHTML = CHECK_SVG;
@@ -481,6 +504,7 @@ async function refreshDock() {
   if (!tab) return;
 
   dockTabId = tab.id;
+  dockTab   = tab;
   const url = tab.url || "";
 
   if (!url || BLOCKLIST.some(d => url.includes(d))) {
@@ -488,8 +512,12 @@ async function refreshDock() {
     if (awIsAwinUI(url)) renderAwinUI(tab); // detections don't apply, but the Provider Area jump does
     else hideAwinUI();
     renderSFMID(tab); // Salesforce: offer the page MID to the Tools inputs
+    dkSendReviewContext(tab, null); // page kind only; detections aren't shown here
     return;
   }
+
+  // review_context waits for the content script's report, then gives up with "unknown"
+  setTimeout(() => dkSendReviewContext(tab, null), REVIEW_CONTEXT_WAIT_MS);
   hideAwinUI();
   setSFMID("");
 
@@ -505,6 +533,7 @@ async function refreshDock() {
   try {
     const obj = await chrome.storage.session.get(DET_KEY);
     cached = obj?.[DET_KEY]?.items || [];
+    if (obj?.[DET_KEY]) dkSendReviewContext(tab, cached); // reported (possibly empty) for this page
   } catch {
     // session storage unavailable; fall through to background
   }
@@ -524,7 +553,10 @@ async function refreshDock() {
   });
   if (seq !== refreshSeq) return;
 
-  if (items?.length) renderDock(items);
+  if (items?.length) {
+    renderDock(items);
+    dkSendReviewContext(tab, items);
+  }
   else if (!cached.length) setTimeout(() => {
     // Nothing reported after a grace period: show the empty state
     if (seq !== refreshSeq) return;
@@ -550,6 +582,7 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 
 // Provider Area jump (bound once; reads the tab/MID from the latest refresh)
 document.getElementById("dockProviderAreaBtn")?.addEventListener("click", () => {
+  dkTool("provider_area_open");
   awOpenProviderArea(dockAwinTab, dockAwinMID);
 });
 
@@ -561,6 +594,7 @@ document.getElementById("dockSFFillBtn")?.addEventListener("click", (e) => {
     const inputEl = document.getElementById(id);
     if (inputEl) inputEl.value = dockSFMID;
   });
+  dkTool("sf_fill");
   btnEl.textContent = "Filled ✓";
   clearTimeout(btnEl.__fillTimer);
   btnEl.__fillTimer = setTimeout(() => { btnEl.textContent = "Auto fill"; }, 1200);
@@ -581,7 +615,10 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (!change) return;
 
   const items = change.newValue?.items;
-  if (items) renderDock(items);
+  if (items) {
+    renderDock(items);
+    dkSendReviewContext(dockTab, items);
+  }
   else renderScanning(); // cleared on page load; content script will report again
 });
 
@@ -593,6 +630,8 @@ async function initDock() {
     // falls back to currentWindow queries
   }
 
+  dkTrack("surface_open", { surface: "sidepanel" });
+
   chrome.runtime.sendMessage({ getVersion: true }, (response) => {
     if (chrome.runtime.lastError) return;
     const versionEl = document.querySelector(".headVer");
@@ -600,6 +639,11 @@ async function initDock() {
   });
 
   refreshDock();
+
+  // Feedback flags (feedback.js): fill the row slots once the gate opens
+  if (typeof awhFeedbackGate === "function") {
+    awhFeedbackGate().then((isOpen) => { if (isOpen && dkLastItems) renderTechReadout(dkLastItems); });
+  }
 }
 
 initDock();

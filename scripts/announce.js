@@ -34,20 +34,31 @@ async function initAnnouncement(testItems = null) {
   }
 
   const now = Date.now();
+  const ctx = await annTargetContext();
   const valid = items.filter(it => {
     if (!it?.active) return false;
     if (!it?.id) return false;
     if (dismissedAnnIds.includes(it.id)) return false;
     if (it.min_version && semverLt(EXT_VERSION, it.min_version)) return false;
     if (it.expires_at && Date.parse(it.expires_at) < now) return false;
+    if (!annTargetMatch(it, ctx)) return false;
     return true;
   });
-  if (!valid.length) return;
+  if (!valid.length) {
+    if (testItems) console.log("Test announcement filtered out. Targeting context:", ctx);
+    return;
+  }
 
   // Highest severity, then newest
   const rank = { critical:3, warning:2, info:1 };
   valid.sort((a,b)=> (rank[b.class]||0)-(rank[a.class]||0) || Date.parse(b.ts||0)-Date.parse(a.ts||0));
   const it = valid[0];
+
+  // Usage stats: id only; testAnnouncement() items (debug-*) are skipped
+  const isTrackable = typeof it.id === "string" && !it.id.startsWith("debug-");
+  if (isTrackable && typeof awhTrackOnce === "function") {
+    awhTrackOnce("ann_" + it.id, "announcement_view", { ann_id: it.id });
+  }
 
   const type = (it.class === "critical" || it.class === "warning") ? it.class : "info";
   const chipText = CHIP_TEXT[type] || CHIP_TEXT.info;
@@ -131,6 +142,7 @@ async function initAnnouncement(testItems = null) {
     const { awh_dismissedAnnIds: dismissedAnnIds = [] } = await chrome.storage.local.get("awh_dismissedAnnIds");
     const next = Array.from(new Set([...(dismissedAnnIds||[]), it.id]));
     await chrome.storage.local.set({ awh_dismissedAnnIds: next });
+    if (isTrackable && typeof awhTrack === "function") awhTrack("announcement_dismiss", { ann_id: it.id });
 
     more.classList.remove("is-open");
     mount.classList.remove("is-visible", "is-info", "is-warning", "is-critical");
@@ -138,6 +150,45 @@ async function initAnnouncement(testItems = null) {
     if (textEl) textEl.textContent = "";
     if (chipEl)  chipEl.innerHTML = "";
   }, { signal });
+}
+
+// --- Targeting (PLAN.md R7): markets, browsers, max_version, cohort_lt ---
+// Read once per open; a missing module leaves its value null, which hides items that target it
+async function annTargetContext() {
+  const ctx = { market: null, browser: null, cohort: null };
+  try {
+    if (typeof awhGetSettings === "function") ctx.market = (await awhGetSettings()).awh_market ?? null;
+  } catch {
+    // settings unavailable; market-targeted items stay hidden
+  }
+  try {
+    if (typeof awhGetBrowser === "function") ctx.browser = awhGetBrowser();
+  } catch {
+    // browser unknown; browser-targeted items stay hidden
+  }
+  try {
+    if (typeof awhGetCohort === "function") ctx.cohort = await awhGetCohort();
+  } catch {
+    // cohort unknown; cohort-targeted items stay hidden
+  }
+  return ctx;
+}
+
+// Every field the item sets must match; a malformed field hides the item. Items without them pass.
+function annTargetMatch(it, ctx) {
+  if (it.markets !== undefined) {
+    if (!Array.isArray(it.markets) || ctx.market === null || !it.markets.includes(ctx.market)) return false;
+  }
+  if (it.browsers !== undefined) {
+    if (!Array.isArray(it.browsers) || ctx.browser === null || !it.browsers.includes(ctx.browser)) return false;
+  }
+  if (it.max_version !== undefined) {
+    if (typeof it.max_version !== "string" || !it.max_version || semverLt(it.max_version, EXT_VERSION)) return false;
+  }
+  if (it.cohort_lt !== undefined) {
+    if (!Number.isFinite(it.cohort_lt) || !Number.isInteger(ctx.cohort) || ctx.cohort >= it.cohort_lt) return false;
+  }
+  return true;
 }
 
 function escapeHtml(s=""){ return String(s).replace(/[&<>"']/g, c=>({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c])); }
@@ -166,4 +217,6 @@ window.testAnnouncement = function(customData = {}) {
 };
 
 /* Use of test announcement:
-Console > testAnnouncement(), testAnnouncement({ class: "warning", title: "Testing warning styles!" }), testAnnouncement({ url: null, body: "Look ma, no button." }) */
+Console > testAnnouncement(), testAnnouncement({ class: "warning", title: "Testing warning styles!" }), testAnnouncement({ url: null, body: "Look ma, no button." })
+Targeting (goes through the same filter): testAnnouncement({ markets: ["unset"] }), testAnnouncement({ browsers: ["edge"] }),
+testAnnouncement({ max_version: "3.0" }) (hidden on 3.1), testAnnouncement({ cohort_lt: 50 }) */
