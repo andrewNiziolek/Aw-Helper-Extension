@@ -14,7 +14,7 @@ self.AWH_SETTINGS_DEFAULTS = Object.freeze({
   awh_tabs_disabled_impl: [],
   awh_tabs_disabled_ir:   [],
   awh_clip_autoclear:     "off",
-  awh_analytics_enabled:  true,
+  awh_analytics_enabled:  false, // opt-in: nothing is sent until the user picks Allow
   awh_feedback_enabled:   true
 });
 
@@ -72,8 +72,11 @@ self.awhSetSetting = async function awhSetSetting(key, value) {
     console.warn("[AWH settings] invalid value for", key);
     return false;
   }
+  // Choosing either way in Settings also answers the one-time consent prompt (consentPrompt.js)
+  const toWrite = { [key]: value };
+  if (key === "awh_analytics_enabled") toWrite.awh_analytics_prompted = true;
   try {
-    await chrome.storage.local.set({ [key]: value });
+    await chrome.storage.local.set(toWrite);
   } catch (e) {
     console.warn("[AWH settings] write failed", e?.name || "Error");
     return false;

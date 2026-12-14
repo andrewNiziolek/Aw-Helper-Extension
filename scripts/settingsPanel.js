@@ -5,7 +5,7 @@
 // Renders from the registry (scripts/settings.js), markets (scripts/markets.js) and tab lists
 // (scripts/tabLists.js). Every control writes through awhSetSetting(), which validates and tracks.
 
-const ST_PRIVACY_URL  = "https://github.com/andrewNiziolek/Aw-Helper-Extension#privacy-and-usage-analytics";
+const ST_PRIVACY_URL  = "https://github.com/andrewNiziolek/Aw-Helper-Extension/wiki/Extension-Privacy-Policy";
 const ST_BODY_SEL     = [".panel-body", "#dockSiteURL"]; // hidden while Settings is open
 const ST_MARKET_TIP   = "Sets the region segment (for example /us/) in the New Implementation and Internal Review tab links. Not set uses United States links. Also used to target announcements and in anonymous usage stats.";
 const ST_PRIVACY_TEXT = "Sends which features you use, the type of site you're reviewing (for example, Shopify or OneTrust), your time zone, browser and version. Never sends MIDs, URLs, site names or page data.";
@@ -201,7 +201,7 @@ async function initSettingsPanel() {
     }
   });
 
-  // Live sync with the other surface (Glance <-> Dock) and with rejected writes
+  // Live sync with writes from elsewhere (consent prompt, another Dock window) and with rejected writes
   if (typeof awhOnSettingsChanged === "function") {
     awhOnSettingsChanged(() => { stResync(panelEl); });
   }

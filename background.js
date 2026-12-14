@@ -62,17 +62,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true; // async
 });
 
-// --- Feedback gate (scripts/telemetry/feedback.js): prompts only when events would really send ---
+// --- Analytics status: feedback.js reads `active` (events would really send);
+//     consentPrompt.js reads `configured` (this build can send at all) ---
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type !== "AWH_ANALYTICS_ACTIVE") return;
   (async () => {
     let active = false;
+    let configured = false;
     try {
+      if (typeof self.awhAnalyticsConfigured === "function") configured = self.awhAnalyticsConfigured() === true;
       if (typeof self.awhAnalyticsActive === "function") active = (await self.awhAnalyticsActive()) === true;
     } catch (e) {
       console.warn("[AWH analytics] status lookup failed", e?.name || "Error");
     }
-    sendResponse({ active });
+    sendResponse({ active, configured });
   })();
   return true; // async
 });

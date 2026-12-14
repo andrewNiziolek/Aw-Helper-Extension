@@ -690,3 +690,92 @@ html.is-fb-open body { padding-bottom: 48px; }
   opacity: 1;
   visibility: visible;
 }
+
+/* One-time usage analytics prompt (consentPrompt.js): Glance overlay, Dock first card */
+#awhConsentMount:empty { display: none; }
+
+.awhConsent--overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+
+.awhConsent__scrim {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  padding: 16px;
+  box-sizing: border-box;
+  background-color: light-dark(rgba(16, 16, 16, 0.45), rgba(0, 0, 0, 0.65));
+}
+
+.awhConsent--overlay .awhConsent__card {
+  max-width: 420px;
+  padding: 16px;
+  background-color: var(--awh-surface);
+  border: 1px solid var(--awh-border);
+  border-radius: 5px;
+  box-shadow: var(--shadow-lg);
+}
+
+.awhConsent__card {
+  text-align: left;
+}
+
+.awhConsent__text {
+  margin: 0 0 12px;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--text-primary);
+}
+
+.awhConsent__actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.awhConsent__btn {
+  padding: 4px 14px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-primary);
+  background: transparent;
+  border: 1.5px solid var(--border-base);
+  border-radius: 25px;
+  cursor: pointer;
+  transition: border-color .2s, color .2s, background-color .2s;
+}
+
+.awhConsent__btn:hover {
+  border-color: var(--color-orange-dark);
+  color: var(--awh-accent);
+}
+
+.awhConsent__btn--allow {
+  color: var(--awh-accent);
+  border-color: var(--color-orange-base);
+}
+
+.awhConsent__btn--allow:hover {
+  color: var(--awh-text-on-accent);
+  background-color: var(--color-orange-light);
+  border-color: var(--color-orange-base);
+}
+
+.awhConsent__btn:focus-visible {
+  outline: none;
+  box-shadow: var(--input-focus-ring);
+}
+
+.awhConsent__link {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--link-color);
+}
+
+.awhConsent__link:hover { color: var(--link-hover); }

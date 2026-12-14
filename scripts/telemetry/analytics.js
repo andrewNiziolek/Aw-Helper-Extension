@@ -297,3 +297,4 @@ async function gaTrack(name, params = {}) {
 
 self.awhTrackInternal   = gaTrack;
 self.awhAnalyticsActive = isEnabled; // config present + user opted in (feedback.js gates prompts on it)
+self.awhAnalyticsConfigured = isConfigured; // config present (consentPrompt.js only asks in builds that can send)
