@@ -19,6 +19,8 @@
   //   parse      -> parser key in techDetectCS.js (reads category state)
   //   match      -> cookie value must match to count (guards generic cookie names)
   //   interacted -> cookie's presence alone means the user has answered the banner
+  // stateHidden:  choices aren't readable from here, so Dock says so instead of "Not set yet"
+  // bannerHidden: banner sits in a shadow root / vendor frame, so "not visible" can't be trusted
   const CONSENT_PROVIDERS = [
     {
       id: "onetrust", name: "OneTrust", priority: 10,
@@ -56,6 +58,42 @@
       banner:  ['iframe[id^="sp_message_iframe"]']
     },
     {
+      id: "didomi", name: "Didomi", priority: 60,
+      scripts: [/^https?:\/\/sdk\.privacy-center\.org\//i],
+      cookies: [{ name: "didomi_token" }, { name: "didomi_dcs" }],
+      dom:     ["#didomi-host"],
+      banner:  ["#didomi-notice", "#didomi-popup"],
+      stateHidden: true, bannerHidden: true
+    },
+    {
+      id: "usercentrics", name: "Usercentrics", priority: 70,
+      scripts: [/^https?:\/\/(?:web(?:\.eu\d?)?\.cmp|app(?:\.eu\d?)?|privacy-proxy)\.usercentrics\.eu\//i],
+      cookies: [],
+      dom:     ["#usercentrics-root", "#usercentrics-cmp-ui"],
+      banner:  [],
+      stateHidden: true, bannerHidden: true
+    },
+    {
+      id: "trustarc", name: "TrustArc", priority: 80,
+      scripts: [/^https?:\/\/consent\.(?:trustarc|truste)\.com\//i],
+      cookies: [],
+      dom:     ["#truste-consent-track", "#teconsent"],
+      banner:  ["#truste-consent-track"],
+      stateHidden: true, bannerHidden: true
+    },
+    {
+      // WordPress plugin; cookie names and values from its public source (cookiebanner/js/complianz.js)
+      id: "complianz", name: "Complianz", priority: 90,
+      scripts: [/^https?:\/\/[^?#]*\/plugins\/complianz-gdpr[^/?#]*\/cookiebanner\//i],
+      cookies: [
+        { name: "cmplz_banner-status", match: /^dismissed$/, interacted: true },
+        { name: "cmplz_rt_banner-status", match: /^dismissed$/, interacted: true }, // multisite main site
+        { prefix: "cmplz_", parse: "complianz" }
+      ],
+      dom:     ["#cmplz-cookiebanner-container"],
+      banner:  [".cmplz-cookiebanner.cmplz-show"]
+    },
+    {
       id: "shopify_native", name: "Shopify Native", priority: 100,
       scripts: [],
       cookies: [{ name: "_tracking_consent", parse: "shopify" }],
@@ -67,7 +105,8 @@
   // Human labels for parsed consent categories
   const CONSENT_CATEGORY_LABELS = {
     onetrust: { C0001: "Strictly Necessary", C0002: "Performance", C0003: "Functional", C0004: "Targeting", C0005: "Social Media" },
-    shopify:  { a: "Analytics", m: "Marketing", p: "Preferences", s: "Sale of Data" }
+    shopify:  { a: "Analytics", m: "Marketing", p: "Preferences", s: "Sale of Data" },
+    complianz: { preferences: "Preferences", statistics: "Statistics", marketing: "Marketing" }
   };
 
   // --- CONSENT FRAMEWORKS ---
@@ -75,7 +114,8 @@
     tcf: { name: "IAB TCF v2",          cookies: ["euconsent-v2"], dom: ['iframe[name="__tcfapiLocator"]'] },
     gpp: { name: "IAB GPP",             cookies: [],               dom: ['iframe[name="__gppLocator"]'] },
     // gcs=G1<ad_storage><analytics_storage>  (1 granted · 0 denied · - unset)
-    gcm: { name: "Google Consent Mode", param: "gcs", valueRx: /^G1([01-])([01-])$/, pathRx: /(^|\/)(gtm\.js|collect|g\/collect)$/ }
+    // gcd (Consent Mode v2) is only checked for presence: Google doesn't publish how to decode it
+    gcm: { name: "Google Consent Mode", param: "gcs", valueRx: /^G1([01-])([01-])$/, v2Param: "gcd", v2Rx: /^\d{2}[a-z0-9]{3,}$/i, pathRx: /(^|\/)(gtm\.js|collect|g\/collect)$/ }
   };
 
   // --- ADVERTISER APP SIGNALS ---
@@ -87,7 +127,14 @@
       { id: "al-ios",             platform: "ios",     label: "App Links (al:ios)",     selector: 'meta[property="al:ios:app_store_id"]',    attr: "content", rx: /^\s*(\d{6,12})\s*$/ },
       { id: "al-android",         platform: "android", label: "App Links (al:android)", selector: 'meta[property="al:android:package"]',     attr: "content", rx: /^\s*([a-zA-Z][\w]*(?:\.[a-zA-Z_][\w]*)+)\s*$/ },
       { id: "alternate-ios",      platform: "ios",     label: "ios-app:// alternate",   selector: 'link[rel="alternate"][href^="ios-app://"]',     attr: "href", rx: /^ios-app:\/\/(\d{6,12})(?:\/|$)/i },
-      { id: "alternate-android",  platform: "android", label: "android-app:// alternate", selector: 'link[rel="alternate"][href^="android-app://"]', attr: "href", rx: /^android-app:\/\/([a-zA-Z][\w]*(?:\.[a-zA-Z_][\w]*)+)(?:\/|$)/ }
+      { id: "alternate-android",  platform: "android", label: "android-app:// alternate", selector: 'link[rel="alternate"][href^="android-app://"]', attr: "href", rx: /^android-app:\/\/([a-zA-Z][\w]*(?:\.[a-zA-Z_][\w]*)+)(?:\/|$)/ },
+      // weak: often stale theme values, so any other signal's ID wins
+      { id: "twitter-ios",        platform: "ios",     label: "Twitter card (may be outdated)", weak: true, selector: 'meta[name="twitter:app:id:iphone"], meta[property="twitter:app:id:iphone"]',         attr: "content", rx: /^\s*(?:id)?(\d{6,12})\s*$/i },
+      { id: "twitter-android",    platform: "android", label: "Twitter card (may be outdated)", weak: true, selector: 'meta[name="twitter:app:id:googleplay"], meta[property="twitter:app:id:googleplay"]', attr: "content", rx: /^\s*([a-zA-Z][\w]*(?:\.[a-zA-Z_][\w]*)+)\s*$/ }
+    ],
+    // App banner vendors: no store ID, counted only while the banner is visible (the SDK alone proves nothing)
+    banners: [
+      { id: "branch", name: "Branch", dom: ["#branch-banner-iframe"] }
     ],
     // Web app manifest related_applications
     manifest: {
@@ -193,15 +240,26 @@
     ]
   };
 
+  // --- SHOPIFY AWIN APP ---
+  // How the Awin app loads on the storefront. Confirmed Dec 2026 on twopagescurtains.com, erverte.com and
+  // shop.minimuseum.com (App Embed) and totemlabs.com (old script tag). Stores that moved to App Embed can
+  // still load the old script too, so embed is checked first. Script tags stop working after March 1, 2027.
+  //   embedRx / scriptRx -> file name on any CloudFront host; ?aid= holds the MID
+  //   commentRx          -> Shopify's app block comment, a backup for embedRx
+  //   pixelRx            -> Awin's entry in Shopify's inline web pixel config (escaped JSON); capture = MID
+  const AWIN_SHOPIFY_APP = {
+    embedRx:   /^https:\/\/[^/?#]+\.cloudfront\.net\/awin-shopify-app-embed\.js(?:[?#]|$)/i,
+    scriptRx:  /^https:\/\/[^/?#]+\.cloudfront\.net\/awin-shopify-integration-code\.js(?:[?#]|$)/i,
+    commentRx: /BEGIN app block: shopify:\/\/apps\/awin-affiliate-marketing\//i,
+    pixelHint: "shopifyApp_",
+    pixelRx:   /advertiserId\\*"\s*:\s*\\*"(\d{1,10})\\*"[^{}]{0,300}?appVersion\\*"\s*:\s*\\*"shopifyApp_/
+  };
+
   // --- ADDITIONAL DATA POINTS TO REVIEW (not wired yet) ---
   const REVIEW_POINTS = [
     "Xonic (shop-internal plugin): no public client-side signature identified yet",
     "Cake (S2S): server-side only; detect only if a client-side Cake pixel/domain is confirmed",
-    "twitter:app:id:iphone / twitter:app:id:googleplay meta (often stale template values)",
-    "Branch.io Journeys / AppsFlyer Smart Script banners (vendor scripts, no store ID in DOM)",
-    "Google Consent Mode v2 gcd= param (ad_user_data / ad_personalization)",
-    "Global Privacy Control (navigator.globalPrivacyControl) — readable in isolated world",
-    "TrustArc / Didomi / Usercentrics / Complianz CMP signatures"
+    "AppsFlyer Smart Script banners: no documented banner element identified yet"
   ];
 
   globalThis.AWH_DETECT_CONFIG = Object.freeze({
@@ -211,6 +269,7 @@
     APP_SIGNALS,
     PLATFORM_SIGNALS,
     AWIN_COOKIES,
+    AWIN_SHOPIFY_APP,
     REVIEW_POINTS
   });
 })();

@@ -12,27 +12,6 @@ window.__awin_helper_meta = {
 // --- CONSTANTS ---
 const BLOCKLIST = ["chrome://", "edge://", "awin.com", "google.com", "microsoftedge", "force.com"];
 
-// Map background item IDs to TECH_CONFIG keys (techConfig.js)
-const ID_TO_CONFIG = {
-  'dwin1': 'awc',
-  'gtm': 'gtm',
-  'gtss': 'gtSS',
-  'shopify': 'shopify',
-  'adobe_launch': 'launch',
-  'woocommerce': 'wooComm',
-  'tealium': 'tealium',
-  'cmp': 'consent',
-  'magento': 'magento',
-  'prestashop': 'prestaShop',
-  'shopware': 'shopware',
-  'opencart': 'openCart',
-  'shoplazza': 'shoplazza',
-  'bigcommerce': 'bigCommerce',
-  'lightspeed': 'lightspeed',
-  'squarespace': 'squarespace',
-  'wix': 'wix'
-};
-
 const EASE_RANK  = { chipEasy: 0, chipModerate: 1, chipDifficult: 2 };
 const EASE_LABEL = { chipEasy: "Easy", chipModerate: "Moderate", chipDifficult: "Difficult" };
 
@@ -67,19 +46,6 @@ async function glCopyText(value) {
     ta.select();
     try { document.execCommand("copy"); } finally { document.body.removeChild(ta); }
   }
-}
-
-// --- Awin cookie indicator (mirrors scripts/sidepanel.js) ---
-const AW_COOKIE_STALE_SEC = 86400; // flag click cookies older than 24h
-const AW_COOKIE_SVG       =`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5zM9.5 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM10 16a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM16.5 15a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM13 11.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"/></svg>`;
-
-function isAwStale(c){ return !!c.ts && Date.now() / 1000 - c.ts > AW_COOKIE_STALE_SEC; }
-
-// Icon color carries freshness; full details live in the Dock dropdown
-function awCookieBadge(cookies = []) {
-  const timed = cookies.filter(c => c.kind === "click" && c.ts);
-  const state = timed.length && timed.every(isAwStale) ? "is-stale" : "is-fresh";
-  return `<span class="awCookie tooltip ${state}" data-tooltip="Awin cookies found!" tabindex="0" aria-label="Awin cookies found">${AW_COOKIE_SVG}</span>`;
 }
 
 // --- GLANCE RENDERING ---
@@ -126,19 +92,21 @@ function renderTechSummary(items) {
     let chipText = tech.chipText;
     let chipClass = tech.chipClass;
     let tooltip = "";
-    let cookieBadge = "";
+    let endBadge = ""; // small icon left of the chip
+    let irChip = { cls: "", attrs: "" };
 
-    // 1. Awin MasterTag: show MID, +N for additional tags; cookie icon beside the chip
+    // 1. Awin MasterTag: show MID, +N for additional tags; cookie icon beside the chip; click opens IR
     if (it.id === "dwin1") {
       const all = it.meta?.all || [];
       if (it.meta?.noScript) {
-        chipText = "No script";
-        chipClass = "chipDifficult";
+        chipText = it.meta.app ? "App only" : "No script";
+        chipClass = it.meta.app ? "chipModerate" : "chipDifficult";
+        irChip = awIrChip(it.meta.app?.mid);
       } else {
         chipText = all.length > 1 ? `${it.label} +${all.length - 1}` : it.label;
-        if (all.length > 1) tooltip = all.slice(1).join(", ");
+        irChip = awIrChip(it.label, all.slice(1));
       }
-      if (it.meta?.cookies?.length) cookieBadge = awCookieBadge(it.meta.cookies);
+      if (it.meta?.cookies?.length) endBadge = awCookieBadge(it.meta.cookies, awTagMids(it.meta));
     }
     // 2. GTM: container ID
     else if (it.id === "gtm" && it.label && it.label !== "GTM Found") {
@@ -148,11 +116,21 @@ function renderTechSummary(items) {
     else if (it.meta?.variant || it.meta?.detail) {
       tooltip = [it.meta.variant, it.meta.detail].filter(Boolean).join(" · ");
     }
+    // 4. Shopify: how the Awin app is loaded
+    else if (it.id === "shopify") {
+      endBadge = awAppMark(it.meta?.awinApp);
+    }
+    // 5. Other affiliate networks: count on the chip, names in the tooltip
+    else if (it.id === "networks") {
+      const networks = it.meta?.networks || [];
+      chipText = String(networks.length);
+      tooltip = networks.map(n => n.info ? `${n.name} (Awin-owned)` : n.name).join(", ");
+    }
 
-    const tipAttr  = tooltip ? `data-tooltip="${escapeHTML(tooltip)}"` : "";
-    const tipClass = tooltip ? "tooltip" : "";
+    const tipAttr  = irChip.attrs || (tooltip ? `data-tooltip="${escapeHTML(tooltip)}"` : "");
+    const tipClass = irChip.cls || (tooltip ? "tooltip" : "");
 
-    // 4. Shopify: copyable myshopify.com URL directly under the Shopify row
+    // 6. Shopify: copyable myshopify.com URL directly under the Shopify row
     const shopifyDomain = it.id === "shopify" ? (it.meta?.shopifyDomain || "") : "";
     const subRow = shopifyDomain
       ? `
@@ -168,7 +146,7 @@ function renderTechSummary(items) {
       <div class="glanceRow${subRow ? " has-sub" : ""}" id="${configKey}Display">
         <div class="glanceRow__icon">${tech.svg}</div>
         <p class="glanceRow__name" id="${configKey}Text">${escapeHTML(tech.name)}</p>
-        ${cookieBadge ? `<span class="glanceRow__end">${cookieBadge}${chip}</span>` : chip}
+        ${endBadge ? `<span class="glanceRow__end">${endBadge}${chip}</span>` : chip}
       </div>${subRow}
     `;
   }).join("");

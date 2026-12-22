@@ -1,7 +1,30 @@
 // Copyright (c) 2023-2026 Andrew Niziolek
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
-// techConfig.js (or at the top of your scripts)
+// scripts/techConfig.js — detection names, chips and icons (Glance, Dock and the service worker)
+
+// Detection item ID (techDetectCS.js) -> TECH_CONFIG key. The only copy: add new detections here.
+const ID_TO_CONFIG = {
+  "dwin1":         "awc",
+  "gtm":           "gtm",
+  "gtss":          "gtSS",
+  "shopify":       "shopify",
+  "adobe_launch":  "launch",
+  "woocommerce":   "wooComm",
+  "tealium":       "tealium",
+  "cmp":           "consent",
+  "magento":       "magento",
+  "prestashop":    "prestaShop",
+  "shopware":      "shopware",
+  "opencart":      "openCart",
+  "shoplazza":     "shoplazza",
+  "bigcommerce":   "bigCommerce",
+  "lightspeed":    "lightspeed",
+  "squarespace":   "squarespace",
+  "wix":           "wix",
+  "networks":      "otherNetworks"
+};
+
 const TECH_CONFIG = {
   awc: {
     name: "Awin Mastertag",
@@ -111,34 +134,13 @@ const TECH_CONFIG = {
     chipClass: "chipDifficult",
     chipText: "Difficult",
     svg: `<svg xmlns="http://www.w3.org/2000/svg" width="90%" height="90%" viewBox="0 0 24 24"><path fill="#0C6EFC" d="m0 7.354 2.113 9.292h.801a1.54 1.54 0 0 0 1.506-1.218l1.351-6.34a.171.171 0 0 1 .167-.137c.08 0 .15.058.167.137l1.352 6.34a1.54 1.54 0 0 0 1.506 1.218h.805l2.113-9.292h-.565c-.62 0-1.159.43-1.296 1.035l-1.26 5.545-1.106-5.176a1.76 1.76 0 0 0-2.19-1.324c-.639.176-1.113.716-1.251 1.365l-1.094 5.127-1.26-5.537A1.33 1.33 0 0 0 .563 7.354H0zm13.992 0a.951.951 0 0 0-.951.95v8.342h.635a.952.952 0 0 0 .951-.95V7.353h-.635zm1.778 0 3.158 4.66-3.14 4.632h1.325c.368 0 .712-.181.918-.486l1.756-2.59a.12.12 0 0 1 .197 0l1.754 2.59c.206.305.55.486.918.486h1.326l-3.14-4.632L24 7.354h-1.326c-.368 0-.712.181-.918.486l-1.772 2.617a.12.12 0 0 1-.197 0L18.014 7.84a1.108 1.108 0 0 0-.918-.486H15.77z"/></svg>`
+  },
+
+  // --- OTHER AFFILIATE NETWORKS (scripts/networkSignatures.js) ---
+  otherNetworks: {
+    name: "Other Networks",
+    chipClass: "chipNetwork",
+    chipText: "Detected",
+    svg: `<svg xmlns="http://www.w3.org/2000/svg" width="90%" height="90%" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><path d="M8.2 10.8l7.6-4.1M8.2 13.2l7.6 4.1"/><circle cx="5.5" cy="12" r="3"/><circle cx="18.5" cy="5.5" r="3"/><circle cx="18.5" cy="18.5" r="3"/></g></svg>`
   }
 };
-
-// The function that builds the HTML
-function renderDetections(detectedKeys) {
-  const container = document.getElementById("techContainer");
-  if (!container) return;
-
-  container.innerHTML = ""; // Clear old detections
-
-  if (!detectedKeys || detectedKeys.length === 0) {
-    container.innerHTML = `<p style="opacity: 0.6;">No tags detected.</p>`;
-    return;
-  }
-
-  // Loop through the detected keys and build the HTML
-  detectedKeys.forEach(key => {
-    const tech = TECH_CONFIG[key];
-    if (!tech) return;
-
-    container.innerHTML += `
-      <div class="techDisplay" id="${key}Display" style="display: grid;">
-          <div class="techIcon">${tech.svg}</div>
-          <div class="techData">
-              <p class="techReadout" id="${key}Text">${tech.name}</p>
-          </div>
-          <span class="chip ${tech.chipClass}" id="${key}Chip">${tech.chipText}</span>
-      </div>
-    `;
-  });
-}

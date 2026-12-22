@@ -50,7 +50,7 @@ self.awhGetSettings = async function awhGetSettings() {
   try {
     stored = await chrome.storage.local.get(keys);
   } catch (e) {
-    console.warn("[AWH settings] read failed", e?.name || "Error");
+    if (chrome.runtime?.id) console.warn("[AWH settings] read failed", e?.name || "Error"); // quiet after an extension reload
   }
   const out = {};
   for (const key of keys) {

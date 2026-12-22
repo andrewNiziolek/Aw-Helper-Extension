@@ -189,9 +189,64 @@
       for (const e of performance.getEntriesByType("resource")) {
         if (typeof e?.name === "string") data.scriptUrls.push(e.name);
       }
+      // MasterTag loaded by script and removed again, or added between scans
+      for (const u of data.scriptUrls) {
+        const mid = safeURL(u)?.hostname.endsWith("dwin1.com") ? u.match(/\/(\d+)\.js(?:[?#]|$)/)?.[1] : "";
+        if (mid) data.dwinUrls.push(mid);
+      }
     } catch {}
+    data.dwinUrls = [...new Set(data.dwinUrls)];
 
     return data;
+  }
+
+  // --- SHOPIFY AWIN APP ---
+  // { method: "embed" | "script_tag" | "pixel_only", mid } or null
+  function detectAwinApp(env) {
+    const cfg = CFG.AWIN_SHOPIFY_APP;
+    if (!cfg) return null;
+    const midOf = (url) => (safeURL(url)?.searchParams.get("aid") || "").match(/^\d+$/)?.[0] || "";
+
+    // 1. App Embed script (wins even when the old script tag is still there)
+    const embedUrl = env.scriptUrls.find(u => cfg.embedRx.test(u));
+    if (embedUrl) return { method: "embed", mid: midOf(embedUrl) };
+    const scriptUrl = env.scriptUrls.find(u => cfg.scriptRx.test(u));
+    if (!env.shopifySrc && !scriptUrl) return null; // the checks below only make sense on Shopify
+
+    // 2. App Embed block comment
+    try {
+      const walker = document.createTreeWalker(document.documentElement, NodeFilter.SHOW_COMMENT);
+      while (walker.nextNode()) {
+        if (cfg.commentRx.test(walker.currentNode.data)) return { method: "embed", mid: scriptUrl ? midOf(scriptUrl) : "" };
+      }
+    } catch {
+      // DOM unavailable: no comment signal
+    }
+
+    // 3. Old script tag, counted only when it really loaded
+    if (scriptUrl) return { method: "script_tag", mid: midOf(scriptUrl) };
+
+    // 4. App installed: only its web pixel config is on the page
+    for (const s of document.scripts) {
+      if (s.src) continue;
+      const txt = s.textContent || "";
+      if (!txt.includes(cfg.pixelHint)) continue;
+      const mid = txt.match(cfg.pixelRx)?.[1];
+      if (mid) return { method: "pixel_only", mid };
+    }
+    return null;
+  }
+
+  // --- OTHER AFFILIATE NETWORKS (scripts/networkSignatures.js) ---
+  function detectNetworks(env) {
+    const signatures = globalThis.AWH_NETWORK_SIGNATURES || [];
+    const pageHosts = [...new Set(env.scriptUrls.map(u => safeURL(u)?.hostname).filter(Boolean))];
+    const found = [];
+    for (const net of signatures) {
+      const host = pageHosts.find(h => net.hosts.some(n => h === n || h.endsWith("." + n)));
+      if (host && host !== location.hostname) found.push({ name: net.name, host, ...(net.info && { info: true }) });
+    }
+    return found;
   }
 
   // --- PLATFORM DETECTOR ---
@@ -318,7 +373,25 @@
     return best;
   }
 
-  function readAwinCookies() {
+  // Cookie Store API, HTTPS only. `expires` is non-standard (Chromium), so a missing field stays unknown.
+  // Map(name -> ms timestamp | "session")
+  async function readCookieExpiries() {
+    const out = new Map();
+    try {
+      if (!window.isSecureContext || typeof window.cookieStore?.getAll !== "function") return out;
+      for (const c of await window.cookieStore.getAll()) {
+        if (!("expires" in c) || c.expires === undefined) continue;
+        if (c.expires === null) { out.set(c.name, "session"); continue; }
+        const ms = Number(new Date(c.expires));
+        if (Number.isFinite(ms) && ms > 0) out.set(c.name, ms);
+      }
+    } catch {
+      // blocked by the page's permissions policy: expiry stays unknown
+    }
+    return out;
+  }
+
+  async function readAwinCookies() {
     const cfg = CFG.AWIN_COOKIES;
     if (!cfg?.specs) return [];
     const jar = readCookies();
@@ -351,9 +424,10 @@
 
     // Generic "source" only counts next to a real Awin click cookie
     const hasClick = found.some(c => c.kind === "click");
-    return found
-      .filter(c => !c.needsClick || hasClick)
-      .map(({ needsClick, ...c }) => c);
+    const kept = found.filter(c => !c.needsClick || hasClick);
+    if (!kept.length) return [];
+    const expiries = await readCookieExpiries();
+    return kept.map(({ needsClick, ...c }) => ({ ...c, expires: expiries.get(c.name) ?? null }));
   }
 
   // --- CONSENT DETECTOR ---
@@ -405,21 +479,34 @@
     }
   };
 
+  // cmplz_<category> = allow | deny (multisite main sites use the cmplz_rt_ prefix)
+  CONSENT_PARSERS.complianz = (raw, jar) => {
+    const categories = {};
+    for (const [key, label] of Object.entries(CFG.CONSENT_CATEGORY_LABELS?.complianz || {})) {
+      const flag = jar.get("cmplz_" + key) ?? jar.get("cmplz_rt_" + key);
+      if (flag === "allow" || flag === "deny") categories[label] = flag === "allow";
+    }
+    return Object.keys(categories).length ? { categories } : null; // answered or not comes from banner-status
+  };
+
   // GCM: last gcs= value seen on a Google tag/collect request
   function readGCM(scriptUrls) {
     const gcm = CFG.CONSENT_FRAMEWORKS?.gcm;
     if (!gcm) return { present: false };
     let last = "";
+    let isV2 = false;
     for (const u of scriptUrls) {
-      if (!u.includes(gcm.param + "=")) continue;
+      if (!u.includes(gcm.param + "=") && !u.includes(gcm.v2Param + "=")) continue;
       const url = safeURL(u);
       const val = url?.searchParams.get(gcm.param) || "";
-      if (url && gcm.pathRx.test(url.pathname) && gcm.valueRx.test(val)) last = val;
+      if (!url || !gcm.pathRx.test(url.pathname)) continue;
+      if (gcm.valueRx.test(val)) last = val;
+      if (gcm.v2Rx.test(url.searchParams.get(gcm.v2Param) || "")) isV2 = true;
     }
-    if (!last) return { present: false };
+    if (!last) return isV2 ? { present: true, v2: true } : { present: false };
     const [, ad, analytics] = last.match(gcm.valueRx);
     const STATE = { "1": "granted", "0": "denied", "-": "unset" };
-    return { present: true, raw: last, ad_storage: STATE[ad], analytics_storage: STATE[analytics] };
+    return { present: true, v2: isV2, raw: last, ad_storage: STATE[ad], analytics_storage: STATE[analytics] };
   }
 
   function detectConsent(scriptUrls) {
@@ -444,7 +531,7 @@
         if (!sources.includes("cookie")) sources.push("cookie");
         if (spec.interacted) interacted = true;
         if (spec.parse && !state) {
-          try { state = CONSENT_PARSERS[spec.parse]?.(c.value) || null; } catch { state = null; }
+          try { state = CONSENT_PARSERS[spec.parse]?.(c.value, jar) || null; } catch { state = null; }
         }
       }
 
@@ -459,6 +546,8 @@
         priority: p.priority ?? 999,
         sources,
         bannerShown,
+        ...(p.stateHidden && { stateHidden: true }),
+        ...(p.bannerHidden && { bannerHidden: true }),
         state: state
           ? { categories: state.categories || {}, interacted: !!(state.interacted || interacted), note: state.note || "" }
           : (interacted ? { categories: {}, interacted: true, note: "" } : null)
@@ -482,7 +571,9 @@
       gcm: readGCM(scriptUrls)
     };
 
-    return { providers, frameworks, banner };
+    // The visitor's browser setting, not the site's: shown beside consent, never a consent signal by itself
+    const gpc = navigator.globalPrivacyControl === true;
+    return { providers, frameworks, banner, gpc };
   }
 
   // --- ADVERTISER APP DETECTOR ---
@@ -524,7 +615,7 @@
       try {
         for (const el of document.querySelectorAll(sig.selector)) {
           const id = String(el.getAttribute(sig.attr) || "").match(sig.rx)?.[1] || "";
-          hits.push({ platform: sig.platform, id, source: sig.label });
+          hits.push({ platform: sig.platform, id, source: sig.label, weak: !!sig.weak });
         }
       } catch {
         // bad selector: skip
@@ -541,13 +632,15 @@
     }
 
     // Keep only IDs that pass the strict store-ID validators
-    const result = { ios: null, android: null, preferRelated };
+    const result = { ios: null, android: null, preferRelated, banners: [] };
+    hits.sort((a, b) => Number(!!a.weak) - Number(!!b.weak)); // weak signals never beat a solid ID
     for (const h of hits) {
       if (!valid[h.platform]?.test(h.id)) continue;
       const slot = result[h.platform] || (result[h.platform] = { id: h.id, url: (cfg.storeURL?.[h.platform] || "") + h.id, sources: [], otherIds: [] });
       if (h.id !== slot.id && !slot.otherIds.includes(h.id)) slot.otherIds.push(h.id);
       if (!slot.sources.includes(h.source)) slot.sources.push(h.source);
     }
+    result.banners = (cfg.banners || []).filter(b => isShown(queryFirst(b.dom))).map(b => b.name);
     return result;
   }
 
@@ -555,11 +648,6 @@
   let awinRecheckFor = ""; // URL that already had its one-shot Awin cookie recheck
 
   async function detectAll() {
-
-    if (!chrome.runtime?.id) {
-    console.warn("Awin Helper: Extension updated. Please refresh the page.");
-    return;
-    }
 
     console.group("[Awin Helper] Detection Run");
     const env = scanPageEnvironment();
@@ -569,8 +657,9 @@
     if (env.gtmId) items.push({ id: "gtm", label: env.gtmId });
     if (env.sgtmHost) items.push({ id: "gtss", label: "GTM Server-Side" });
 
+    const awinApp = detectAwinApp(env);
     const shopDomain = env.shopifyDomain || await findShopifyDomain(env);
-    if (env.shopifySrc || shopDomain) items.push({ id: "shopify", label: "Shopify", meta: { shopifyDomain: shopDomain || "" } });
+    if (env.shopifySrc || shopDomain) items.push({ id: "shopify", label: "Shopify", meta: { shopifyDomain: shopDomain || "", ...(awinApp && { awinApp: awinApp.method }) } });
 
     if (env.woo) items.push({ id: "woocommerce", label: "WooCommerce" });
     if (env.adobe) items.push({ id: "adobe_launch", label: "Adobe Launch" });
@@ -578,7 +667,7 @@
     items.push(...detectPlatforms(env)); // eComm plugins, custom platforms, TMS / providers
 
     // Awin MasterTag + first-party Awin cookies (icon next to the MID chip)
-    const awCookies = readAwinCookies();
+    const awCookies = await readAwinCookies();
     if (env.dwinUrls.length) {
       items.push({ id: "dwin1", label: env.dwinUrls[0], meta: { all: env.dwinUrls, ...(awCookies.length && { cookies: awCookies }) } });
       // MasterTag writes its cookie after it loads: look once more per URL
@@ -586,9 +675,13 @@
         awinRecheckFor = location.href;
         setTimeout(run, 3000);
       }
-    } else if (awCookies.some(c => c.kind !== "channel")) {
-      items.push({ id: "dwin1", label: "", meta: { all: [], cookies: awCookies, noScript: true } });
+    } else if (awinApp || awCookies.some(c => c.kind !== "channel")) {
+      items.push({ id: "dwin1", label: "", meta: { all: [], ...(awCookies.length && { cookies: awCookies }), noScript: true, ...(awinApp && { app: awinApp }) } });
     }
+
+    // Other affiliate networks: one row, names and hosts only
+    const networks = detectNetworks(env);
+    if (networks.length) items.push({ id: "networks", label: "Other networks", meta: { networks } });
 
     // Consent: Glance reads meta.summary, Dock reads meta.details
     const consent = detectConsent(env.scriptUrls);
@@ -602,21 +695,21 @@
           summary: { providers: names, tcf: fw.tcf.present, gpp: fw.gpp.present, gcm: fw.gcm.present, banner: consent.banner },
           providers: names,        // legacy readers
           tooltip: names.join(", "),
-          details: { providers: consent.providers, frameworks: fw, banner: consent.banner }
+          details: { providers: consent.providers, frameworks: fw, banner: consent.banner, gpc: consent.gpc }
         }
       });
     }
 
-    // Advertiser apps: emitted only when a store ID validated
+    // Advertiser apps: emitted when a store ID validated or an app banner is on screen
     const apps = await detectApps();
-    if (apps.ios || apps.android) {
-      const label = apps.ios && apps.android ? "iOS + Android" : apps.ios ? "iOS app" : "Android app";
+    if (apps.ios || apps.android || apps.banners.length) {
+      const label = apps.ios && apps.android ? "iOS + Android" : apps.ios ? "iOS app" : apps.android ? "Android app" : "App banner";
       items.push({
         id: "app",
         label,
         meta: {
           summary: { ios: !!apps.ios, android: !!apps.android },
-          details: { ios: apps.ios, android: apps.android, preferRelated: apps.preferRelated }
+          details: { ios: apps.ios, android: apps.android, preferRelated: apps.preferRelated, banners: apps.banners }
         }
       });
     }
@@ -625,54 +718,87 @@
     console.groupEnd();
 
     chrome.runtime.sendMessage({ type: "TECH_DETECTIONS", items }, (response) => {
-      if (chrome.runtime.lastError) {
-        console.error("[Awin Helper] Background Connection Failed:", chrome.runtime.lastError.message);
-      } else {
-        console.log("✅ [Awin Helper] Successfully sent to background!");
-      }
+      if (chrome.runtime?.lastError) return; // service worker restarting; the next run reports again
+      console.log("✅ [Awin Helper] Successfully sent to background!");
     });
   }
 
+  // --- EXTENSION RELOADED / UPDATED ---
+  // This copy of the script outlives the extension that injected it. Shut it down quietly:
+  // anything logged with console.warn / console.error lands on chrome://extensions.
+  const lifeCtl = new AbortController(); // every page listener below hangs off this signal
+  const isAlive = () => !!globalThis.chrome?.runtime?.id;
+  function shutDown() {
+    lifeCtl.abort();
+    clearTimeout(debounceTimer);
+    clearTimeout(cookieTimer);
+    scriptObserver?.disconnect();
+  }
+  let scriptObserver = null;
+  let debounceTimer = null;
+  let cookieTimer = null;
+
   const run = () => {
     if (document.prerendering) return; // hidden prerender (e.g. Google top result): wait for activation
-    detectAll().catch(e => console.error("[Awin Helper] Fatal Run Error:", e));
+    if (!isAlive()) return shutDown();
+    detectAll().catch(e => {
+      if (!isAlive()) return shutDown(); // reloaded mid-run
+      console.error("[Awin Helper] Fatal Run Error:", e);
+    });
   };
 
   //EVENT LISTENERS
   if (document.prerendering) {
-    document.addEventListener("prerenderingchange", run, { once: true });
+    document.addEventListener("prerenderingchange", run, { once: true, signal: lifeCtl.signal });
   } else if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", run, { once: true });
+    document.addEventListener("DOMContentLoaded", run, { once: true, signal: lifeCtl.signal });
   } else {
     run();
   }
 
   chrome.runtime.onMessage.addListener((msg) => { if (msg?.type === "REDETECT_NOW") run(); });
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") run(); });
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") run(); }, { signal: lifeCtl.signal });
   
-  try {
-    let lastUrl = location.href;
-    const fireOnNav = () => { if (location.href !== lastUrl) { lastUrl = location.href; run(); } };
-    const { pushState, replaceState } = history;
-    history.pushState = function () { pushState.apply(this, arguments); fireOnNav(); };
-    history.replaceState = function () { replaceState.apply(this, arguments); fireOnNav(); };
-    window.addEventListener("popstate", fireOnNav);
-  } catch (e) { console.warn("[Awin Helper] SPA routing binding skipped", e); }
+  // pushState / replaceState can't be hooked from the isolated world; background.js sends REDETECT_NOW instead
+  window.addEventListener("popstate", run, { signal: lifeCtl.signal });
 
-  let debounceTimer = null;
+  // Awin cookie set, edited (DevTools included) or removed: refresh without a reload. HTTPS only.
+  const isAwinCookie = (name) => (CFG.AWIN_COOKIES?.specs || []).some(s => s.name ? s.name === name : name.startsWith(s.prefix));
+  try {
+    window.cookieStore?.addEventListener("change", (e) => {
+      if (![...(e.changed || []), ...(e.deleted || [])].some(c => isAwinCookie(c.name || ""))) return;
+      clearTimeout(cookieTimer);
+      cookieTimer = setTimeout(run, 300);
+    }, { signal: lifeCtl.signal });
+  } catch {
+    // no Cookie Store API: Glance and Dock still re-check when they open
+  }
+
   let isThrottled = false;
+  let missedScript = false; // script added while throttled: run once more when the throttle ends
   // Only re-run when new <script> tags appear; detection doesn't depend on other DOM changes
   const addsScript = (mutations) => mutations.some(m => {
     for (const n of m.addedNodes) if (n.nodeName === "SCRIPT") return true;
     return false;
   });
 
-  new MutationObserver((mutations) => {
-    if (isThrottled || !addsScript(mutations)) return;
+  const scheduleRun = () => {
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
-      isThrottled = true; run(); setTimeout(() => { isThrottled = false; }, 1500); 
+      isThrottled = true;
+      run();
+      setTimeout(() => {
+        isThrottled = false;
+        if (missedScript) { missedScript = false; scheduleRun(); }
+      }, 1500);
     }, 500);
-  }).observe(document.documentElement, { childList: true, subtree: true });
+  };
+
+  scriptObserver = new MutationObserver((mutations) => {
+    if (!addsScript(mutations)) return;
+    if (isThrottled) missedScript = true;
+    else scheduleRun();
+  });
+  scriptObserver.observe(document.documentElement, { childList: true, subtree: true });
 
 })();

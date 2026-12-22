@@ -2,3 +2,4 @@
 .claudeignore
 /.claude
 scripts/telemetry/analyticsConfig.js
+/dist/

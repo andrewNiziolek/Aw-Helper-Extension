@@ -41,7 +41,7 @@ The extension has two main views:
 | Feature | What it does |
 | --- | --- |
 | Compatibility rating | Rates how easily the current site can integrate with Awin tracking. |
-| Tech detection summary | Lists the ecommerce platforms and tag managers detected on the page. |
+| Tech detection summary | Lists the ecommerce platforms, tag managers and other affiliate networks detected on the page. Click the MasterTag chip to open the Internal Review tabs. On Shopify, a ✓ or ✕ shows whether the Awin app is loaded via App Embed. |
 | Shopify domain copy | On Shopify sites, shows the store's `myshopify.com` URL and copies it with one click. |
 | Consent & app summary | Shows the detected consent manager and whether a native app was found. |
 | Announcements | Shows notices about the extension, labeled Info, Attention or Important. |
@@ -52,7 +52,7 @@ The extension has two main views:
 | Feature | What it does |
 | --- | --- |
 | Live updates | Refreshes automatically when you switch tabs or navigate. |
-| Tech detection readout | Shows every detection in full. Platform chips link to the matching Awin integration docs. |
+| Tech detection readout | Shows every detection in full. Platform chips link to the matching Awin integration docs; the MasterTag chip opens the Internal Review tabs. |
 | Consent details | Shows the consent providers found, how they were found, and the consent state for each category. |
 | App detection details | Lists iOS and Android apps linked from the site, with their App Store / Google Play IDs. |
 | New Implementation | Takes an MID and opens the pages you need to set up a new advertiser. |

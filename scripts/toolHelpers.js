@@ -113,7 +113,7 @@ const testURLBtn = document.getElementById("testURLBtn");
 const testURLCollapse = document.getElementById("testURLView");
 
 function createtestTabs(MID) {
-    const test_URL = `http://awin1.com/awclick.php?mid=${MID}&id=45628&clickref=TESTURLGen`;
+    const test_URL = self.AWH_LINKS.testURLTool(MID);
 
     chrome.tabs.create({ url: test_URL});
     thTool("test_url");
@@ -127,31 +127,3 @@ testURLBtn?.addEventListener("click", () => {
 testURLMIDBox?.addEventListener("keydown", (e) => {
     enterControl(testURLCollapse, testURLBtn, e);
 });
-
-// === Dynamic Page Triggers or Injections ===
-
-//AWC Chip Injecting and Binding
-const tryBindAwcChip = (chipEl) => {
-    if (!chipEl || chipEl.__irBound) return;
-    
-    chipEl.__irBound = true;
-    chipEl.classList.add("tooltip");
-    chipEl.setAttribute("data-tooltip", "Click for IR.");
-    
-    chipEl.addEventListener("click", () => {
-        const saniChipMID = chipEl.textContent.replace(/\D/g, "");
-        // Calls the Core Action from Section 2
-        if (saniChipMID) sendIRMID(saniChipMID);
-    });
-};
-
-const immediateChip = document.getElementById("awcChip");
-if (immediateChip) tryBindAwcChip(immediateChip);
-
-const chipObserver = new MutationObserver(() => {
-    const el = document.getElementById("awcChip");
-    if (el && el.textContent && el.textContent.trim() !== "Detected") {
-        tryBindAwcChip(el);
-    }
-});
-chipObserver.observe(document.documentElement, { childList: true, subtree: true, characterData: true });

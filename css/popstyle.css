@@ -577,6 +577,7 @@
 }
 
 .glanceSubRow:last-child { margin-bottom: 0; }
+.glanceSubRow + .glanceRow { border-top: 1px solid var(--border-subtle); } /* .has-sub drops its own line */
 
 #myShopifyText {
   display: block;
