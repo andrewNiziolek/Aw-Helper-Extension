@@ -4,7 +4,7 @@
 // --- Shared modules (classic service worker) ---
 try { importScripts("scripts/telemetry/analyticsConfig.js"); } catch { /* absent -> analytics off */ }
 try {
-  importScripts("scripts/markets.js", "scripts/settings.js", "scripts/tabLists.js");
+  importScripts("scripts/markets.js", "scripts/settings.js", "scripts/awinLinks.js", "scripts/tabLists.js");
 } catch (e) {
   console.warn("[AWH] settings modules failed to load; using 3.0 defaults", e?.name || "Error");
 }
@@ -155,10 +155,8 @@ function createTabGroup(urls, mid, toolName, focusFirst = false) {
       if (tabIds.length === urls.length) {
         chrome.tabs.group({ tabIds }, (groupId) => {
           if (typeof groupId !== "number") return;
-          if (toolName == "irTool") {
-            chrome.tabGroups.update(groupId, { title: `${mid} IR`, color: "orange" });
-          }
-          chrome.tabGroups.update(groupId, { title: mid, color: "orange" });
+          const title = toolName === "irTool" ? `${mid} IR` : mid;
+          chrome.tabGroups.update(groupId, { title, color: "orange" });
         });
       }
     });
@@ -207,6 +205,17 @@ async function getDetections(tabId) {
   if (mem.has(tabId)) return mem.get(tabId);
   const obj = await chrome.storage.session.get("awh_det_" + tabId);
   return obj?.["awh_det_" + tabId]?.items || [];
+}
+
+// True once the content script has reported for the current page (an empty report counts)
+async function hasDetections(tabId) {
+  if (mem.has(tabId)) return true;
+  const key = "awh_det_" + tabId;
+  try {
+    return !!(await chrome.storage.session.get(key))?.[key];
+  } catch {
+    return false; // session storage unavailable; asking again is harmless
+  }
 }
 
 // Settings -> Features -> Toolbar detection badge (detection itself always runs)
@@ -295,10 +304,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     }
     (async () => {
       const items = await getDetections(tabId);
-      if (!items.length) {
-        // ask the content script in that tab to re-run immediately
-        chrome.tabs.sendMessage(tabId, { type: "REDETECT_NOW" }).catch(() => {}); // no content script on this tab
-      }
+      // The cache renders instantly; also re-run so changes since then (e.g. edited cookies) show up
+      chrome.tabs.sendMessage(tabId, { type: "REDETECT_NOW" }).catch(() => {}); // no content script on this tab
       sendResponse({ items });
     })();
     return true; // async
@@ -334,6 +341,12 @@ chrome.tabs.onUpdated.addListener((tabId, info) => {
     // awh_sf_mid_ is kept: Lightning SPA navigations can report "loading", and bootstrap.js only republishes on change
     setBadge(tabId, 0);
     // content script will re-emit on DOMContentLoaded; if it doesn’t, popup will ping via GET handler
+  }
+  // Single-page-app navigation clears the report above but never reloads the content script: ask it to re-run
+  if (info.status === "complete") {
+    hasDetections(tabId).then((isReported) => {
+      if (!isReported) chrome.tabs.sendMessage(tabId, { type: "REDETECT_NOW" }).catch(() => {}); // no content script on this tab
+    });
   }
 });
 

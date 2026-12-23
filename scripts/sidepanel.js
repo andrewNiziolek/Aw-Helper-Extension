@@ -6,27 +6,6 @@
 // --- CONSTANTS (mirror popup.js / Glance) ---
 const BLOCKLIST = ["chrome://", "edge://", "awin.com", "google.com", "microsoftedge", "force.com"];
 
-// Map background item IDs to TECH_CONFIG keys (techConfig.js)
-const ID_TO_CONFIG = {
-  "dwin1":         "awc",
-  "gtm":           "gtm",
-  "gtss":          "gtSS",
-  "shopify":       "shopify",
-  "adobe_launch":  "launch",
-  "woocommerce":   "wooComm",
-  "tealium":       "tealium",
-  "cmp":           "consent",
-  "magento":       "magento",
-  "prestashop":    "prestaShop",
-  "shopware":      "shopware",
-  "opencart":      "openCart",
-  "shoplazza":     "shoplazza",
-  "bigcommerce":   "bigCommerce",
-  "lightspeed":    "lightspeed",
-  "squarespace":   "squarespace",
-  "wix":           "wix"
-};
-
 const EMPTY_GRACE_MS         = 2500;
 const REVIEW_CONTEXT_WAIT_MS = 5000; // send "unknown" if detections haven't arrived by then
 
@@ -77,10 +56,8 @@ function setSiteURL(text, isPlaceholder) {
   siteEl.style.fontStyle = isPlaceholder ? "italic" : "normal";
 }
 
-// --- Awin cookie indicator (mirrors popup.js) ---
-const AW_COOKIE_STALE_SEC = 86400; // flag click cookies older than 24h
-const AW_KIND_ORDER       = { click: 0, journey: 1, channel: 2 };
-const AW_COOKIE_SVG       = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M12 2a10 10 0 1 0 10 10 4 4 0 0 1-5-5 4 4 0 0 1-5-5zM9.5 9a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM10 16a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM16.5 15a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0zM13 11.5a1 1 0 1 1-2 0 1 1 0 0 1 2 0z"/></svg>`;
+// --- Awin cookie list (icon and status helpers: awinUI.js) ---
+const AW_KIND_ORDER = { click: 0, journey: 1, channel: 2 };
 
 function fmtAge(ts) {
   if (!ts) return "";
@@ -91,26 +68,17 @@ function fmtAge(ts) {
   return `${Math.floor(s / 86400)}d ago`;
 }
 
-function isAwStale(c){ return !!c.ts && Date.now() / 1000 - c.ts > AW_COOKIE_STALE_SEC; }
-
-// MID inside the value that matches neither the cookie name nor any MasterTag on the page
-function awMidMismatch(c, tagMids = []) {
-  const refs = [c.nameMid, ...tagMids].filter(Boolean);
-  return c.valueMid && refs.length && !refs.includes(c.valueMid) ? c.valueMid : "";
+// Expiry from the Cookie Store API: ms timestamp, "session", or null when it can't be read
+function fmtExpiry(c) {
+  if (c.expires === "session") return "Session (when the browser closes)";
+  if (typeof c.expires !== "number") return "Unknown";
+  const date = new Date(c.expires).toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
+  const days = c.ts ? Math.round((c.expires / 1000 - c.ts) / 86400) : 0;
+  return days > 0 ? `${date} (${days}-day lifetime)` : date;
 }
 
 function sortAwCookies(cookies = []) {
   return [...cookies].sort((a, b) => (AW_KIND_ORDER[a.kind] ?? 9) - (AW_KIND_ORDER[b.kind] ?? 9));
-}
-
-// Stale only when every timestamped click cookie is older than 24h
-function awCookieState(cookies = []) {
-  const timed = cookies.filter(c => c.kind === "click" && c.ts);
-  return timed.length && timed.every(isAwStale) ? "is-stale" : "is-fresh";
-}
-
-function awCookieBadge(cookies) {
-  return `<span class="awCookie tooltip ${awCookieState(cookies)}" data-tooltip="Awin cookies found!" tabindex="0" aria-label="Awin cookies found">${AW_COOKIE_SVG}</span>`;
 }
 
 // Dock deep-dive: collapsible list, one block per cookie
@@ -129,8 +97,9 @@ function awCookieDropdown(cookies, tagMids) {
       kv.push(dkKV("Set", escapeHTML(fmtAge(c.ts) || "Unknown")));
       kv.push(dkKV("Status", `${status}${c.sn ? " · Strictly necessary" : ""}`));
     }
-    const mid = awMidMismatch(c, tagMids);
-    if (mid) kv.push(dkKV("MID", `<span class="dockState is-denied">⚠ ${escapeHTML(mid)} ≠ site MasterTag</span>`));
+    kv.push(dkKV("Expires", escapeHTML(fmtExpiry(c))));
+    const wrong = awMidMismatch(c, tagMids);
+    if (wrong) kv.push(dkKV("MID", `<span class="dockState is-denied">⚠ ${escapeHTML(wrong.mid)} ≠ ${escapeHTML(wrong.expected)}</span>`));
 
     return `
         <div class="awCookies__item">
@@ -188,24 +157,28 @@ function renderTechReadout(items) {
     let chipText = tech.chipText;
     let chipClass = tech.chipClass;
     let details = [];
-    let cookieBadge = "";
+    let endBadge = ""; // small icon left of the chip
     let cookieDrop = "";
+    let irChip = { cls: "", attrs: "" };
 
     // 1. Awin MasterTag: first MID on the chip, every MID listed below, then Awin cookies
     if (it.id === "dwin1") {
       const all = it.meta?.all || [];
       const cookies = it.meta?.cookies || [];
       if (it.meta?.noScript) {
-        chipText = "No script";
-        chipClass = "chipDifficult";
-        details.push("MasterTag script not found on page");
+        const app = it.meta.app;
+        chipText = app ? "App only" : "No script";
+        chipClass = app ? "chipModerate" : "chipDifficult";
+        details.push(app ? `Shopify Awin app found${app.mid ? ` (MID ${app.mid})` : ""}, MasterTag not loaded` : "MasterTag script not found on page");
+        irChip = awIrChip(app?.mid);
       } else {
         chipText = it.label || chipText;
+        irChip = awIrChip(it.label, all.slice(1));
         if (all.length > 1) details = all.map((mid, n) => `MasterTag ${n + 1}: ${mid}`);
       }
       if (cookies.length) {
-        cookieBadge = awCookieBadge(cookies);
-        cookieDrop = awCookieDropdown(cookies, all);
+        endBadge = awCookieBadge(cookies, awTagMids(it.meta));
+        cookieDrop = awCookieDropdown(cookies, awTagMids(it.meta));
       }
     }
     // 2. GTM: container ID
@@ -224,8 +197,18 @@ function renderTechReadout(items) {
         `Signal: ${it.meta.signal}`
       ].filter(Boolean);
     }
+    // 5. Shopify: how the Awin app is loaded
+    else if (it.id === "shopify") {
+      endBadge = awAppMark(it.meta?.awinApp);
+    }
+    // 6. Other affiliate networks: name + matched host
+    else if (it.id === "networks") {
+      const networks = it.meta?.networks || [];
+      chipText = String(networks.length);
+      details = networks.map(n => `${n.name}${n.info ? " (Awin-owned)" : ""}: ${n.host}`);
+    }
 
-    // 5. Shopify: copyable myshopify.com URL
+    // 7. Shopify: copyable myshopify.com URL
     const shopifyDomain = it.id === "shopify" ? (it.meta?.shopifyDomain || "") : "";
     const subRow = shopifyDomain
       ? `
@@ -243,13 +226,13 @@ function renderTechReadout(items) {
 
     const hasSub = subRow || detailRow || cookieDrop;
     const varAttr = it.meta?.variant ? ` data-awh-variant="${escapeHTML(it.meta.variant)}"` : ""; // picks variant doc link (chipLinks.js)
-    const chip = `<span class="chip ${chipClass}" id="${configKey}Chip"${varAttr}>${escapeHTML(chipText)}</span>`;
+    const chip = `<span class="chip ${chipClass} ${irChip.cls}" id="${configKey}Chip"${varAttr} ${irChip.attrs}>${escapeHTML(chipText)}</span>`;
     const fbSlot = typeof awhFeedbackFlagSlot === "function" ? awhFeedbackFlagSlot(configKey) : ""; // "Wrong?" flag (feedback.js)
     return `
       <div class="dockRow${hasSub ? " has-sub" : ""}${fbSlot ? " has-fb" : ""}" id="${configKey}Display">
         <div class="dockRow__icon">${tech.svg}</div>
         <p class="dockRow__name" id="${configKey}Text">${escapeHTML(tech.name)}</p>
-        ${cookieBadge ? `<span class="dockRow__end">${cookieBadge}${chip}</span>` : chip}
+        ${endBadge ? `<span class="dockRow__end">${endBadge}${chip}</span>` : chip}
         ${fbSlot}
       </div>${detailRow}${cookieDrop}${subRow}
     `;
@@ -316,6 +299,8 @@ function renderConsent(items) {
       if (!p.state.interacted) parts.push(`<p class="dockNote">Defaults: the visitor hasn't answered the ${escapeHTML(p.name)} banner yet.</p>`);
     } else if (p.state?.note) {
       parts.push(dkKV("Choices", escapeHTML(p.state.note)));
+    } else if (p.stateHidden && !p.state) {
+      parts.push(dkKV("Choices", `Can't be read for ${escapeHTML(p.name)}`));
     } else {
       parts.push(dkKV("Choices", p.state?.interacted ? "Answered (categories unreadable)" : "Not set yet"));
     }
@@ -326,12 +311,19 @@ function renderConsent(items) {
   if (fw.tcf?.present) parts.push(dkKV("IAB TCF v2", fw.tcf.tcString ? "TC string stored" : "Detected · no TC string yet"));
   if (fw.gpp?.present) parts.push(dkKV("IAB GPP", "Detected"));
   if (fw.gcm?.present) {
-    parts.push(dkKV("GCM ads", dkGcmText(fw.gcm.ad_storage)));
-    parts.push(dkKV("GCM analytics", dkGcmText(fw.gcm.analytics_storage)));
+    if (fw.gcm.v2) parts.push(dkKV("GCM v2", "Detected"));
+    if (fw.gcm.raw) { // gcs= seen; v2-only pages carry no readable state
+      parts.push(dkKV("GCM ads", dkGcmText(fw.gcm.ad_storage)));
+      parts.push(dkKV("GCM analytics", dkGcmText(fw.gcm.analytics_storage)));
+    }
   }
 
   // 3. Banner
-  parts.push(dkKV("Banner", details.banner ? "Visible" : "Not shown"));
+  const isBannerHidden = (details.providers || []).some(p => p.bannerHidden);
+  parts.push(dkKV("Banner", details.banner ? "Visible" : isBannerHidden ? "Can't be read" : "Not shown"));
+
+  // 4. Global Privacy Control: the visitor's own browser setting
+  if (details.gpc) parts.push(dkKV("GPC", "On in this browser"));
 
   consentEl.innerHTML = parts.join("");
 }
@@ -341,7 +333,8 @@ function renderApp(items) {
   if (!appEl) return;
 
   const details = items.find(it => it.id === "app")?.meta?.details;
-  if (!details || (!details.ios && !details.android)) {
+  const banners = details?.banners || [];
+  if (!details || (!details.ios && !details.android && !banners.length)) {
     appEl.innerHTML = `
       <p class="dockEmpty">None detected</p>
       <p class="dockNote">Only signals carrying a valid App Store / Google Play ID are counted.</p>`;
@@ -362,7 +355,10 @@ function renderApp(items) {
   }).join("");
 
   const note = details.preferRelated ? `<p class="dockNote">Web manifest prefers the native app.</p>` : "";
-  appEl.innerHTML = rows + note;
+  const bannerRow = banners.length
+    ? dkKV("App banner", `${escapeHTML(banners.join(", "))}<p class="dockRow__detail">Banner visible · it doesn't expose a store ID</p>`)
+    : "";
+  appEl.innerHTML = rows + bannerRow + note;
 }
 
 function renderDock(items) {

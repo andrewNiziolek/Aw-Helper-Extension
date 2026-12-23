@@ -9,15 +9,8 @@ const PANEL_ID            = "awin-helper-panel";
 const ACTIVE_VIEW_SEL     = "div.windowViewMode-normal.oneContent.active.lafPageHost";
 const TSE_ACTIVE_VIEW_SEL = "div.oneContent.active";
 
-const SF_LINKS = {
-  trackingSettings: mid => `https://ui.awin.com/tracking-settings/us/awin/advertiser/${mid}/main-settings`,
-  testDiagnosis:    mid => `https://ui.awin.com/advertiser-integration-tool/trackingwizard/us/awin/merchant/${mid}`,
-  inviteUser:       mid => `https://ui.awin.com/awin/merchant/${mid}/settings/invite-user`,
-  commissionGroups: mid => `https://ui.awin.com/commission-manager/us/awin/merchant/${mid}/commission-groups`,
-  deleteTests:      ()  => "https://ui.awin.com/provider/test-transactions",
-  clientSite:       mid => `https://www.awin1.com/awclick.php?mid=${mid}&id=45628&clickref=AWH-test-click`,
-  advertiserUI:     mid => `https://ui.awin.com/dashboard/awin/advertiser/${mid}`
-};
+// URL builders: scripts/awinLinks.js, loaded ahead of bootstrap.js in the same content-script world
+const SF_LINKS = self.AWH_LINKS;
 
 let menuAbort = null; // aborts the document-level menu listeners when the panel goes away
 
@@ -63,7 +56,7 @@ export async function findMidOnPage(maxAttempts = 8, delayMs = 350) {
       const activeCaseViewElement = document.querySelector(ACTIVE_VIEW_SEL);
 
       if (!activeCaseViewElement) {
-          console.warn(`[Awin Helper Inject] Attempt ${attempt}: Active case container ('${ACTIVE_VIEW_SEL}') not found yet.`);
+          console.log(`[Awin Helper Inject] Attempt ${attempt}: Active case container ('${ACTIVE_VIEW_SEL}') not found yet.`);
           if (attempt < maxAttempts) {
               await new Promise(resolve => setTimeout(resolve, delayMs));
           }
@@ -169,7 +162,7 @@ function buildBodyHtml(mid) {
       <div data-awh-section>
         <p class="awhSection__label">Quick actions</p>
         <div data-awh-actions>
-          <a class="awhPill" href="${SF_LINKS.clientSite(mid)}" target="_blank" rel="noopener noreferrer" title="Open a test click to the client site">Client Site</a>
+          <a class="awhPill" href="${SF_LINKS.testClick(mid, "AWH-test-click")}" target="_blank" rel="noopener noreferrer" title="Open a test click to the client site">Client Site</a>
           <a class="awhPill" href="${SF_LINKS.inviteUser(mid)}" target="_blank" rel="noopener noreferrer">Invite User</a>
         </div>
       </div>
@@ -177,7 +170,7 @@ function buildBodyHtml(mid) {
         <p class="awhSection__label">Links</p>
         <div data-awh-actions>
           <a class="awhPill" href="${SF_LINKS.commissionGroups(mid)}" target="_blank" rel="noopener noreferrer">Commission Groups</a>
-          <a class="awhPill" href="${SF_LINKS.deleteTests()}" target="_blank" rel="noopener noreferrer">Delete Tests</a>
+          <a class="awhPill" href="${SF_LINKS.testTransactions()}" target="_blank" rel="noopener noreferrer">Delete Tests</a>
         </div>
       </div>
     </div>
@@ -234,7 +227,7 @@ export function injectCasePanelOnce(mid) {
   //  Find Anchor Point & Validate Active View (Sections 1 & 2)
   const activeCaseViewElement = document.querySelector(ACTIVE_VIEW_SEL);
   if (!activeCaseViewElement) {
-      console.warn('[Awin Helper Inject] Injection failed: Active case view container not found when trying to find anchor.');
+      console.log('[Awin Helper Inject] Injection failed: Active case view container not found when trying to find anchor.');
       return false;
   }
   const targetHeaderSelector = '.slds-card__header-title';
@@ -242,17 +235,17 @@ export function injectCasePanelOnce(mid) {
   const headings = Array.from(activeCaseViewElement.querySelectorAll(targetHeaderSelector));
   const caseDetailsHeader = headings.find(el => el.textContent?.trim().toLowerCase() === targetHeaderText && el.offsetParent !== null && document.body.contains(el));
   if (!caseDetailsHeader) {
-      console.warn('[Awin Helper Inject] Injection failed: Anchor "Case Details" header not found or not visible *within the active view*.');
+      console.log('[Awin Helper Inject] Injection failed: Anchor "Case Details" header not found or not visible *within the active view*.');
       return false;
   }
   const container = caseDetailsHeader.closest('.slds-card');
   if (!container || !activeCaseViewElement.contains(container)) {
-      console.warn('[Awin Helper Inject] Injection failed: Container card for "Case Details" not found within the active view.');
+      console.log('[Awin Helper Inject] Injection failed: Container card for "Case Details" not found within the active view.');
       return false;
   }
   const parent = container.parentElement;
   if (!parent || !activeCaseViewElement.contains(parent)) {
-      console.warn('[Awin Helper Inject] Injection failed: Parent element for "Case Details" card not found or not within the active view.');
+      console.log('[Awin Helper Inject] Injection failed: Parent element for "Case Details" card not found or not within the active view.');
       return false;
   }
 
@@ -297,7 +290,7 @@ export function injectCasePanelOnce(mid) {
   try {
       // Final check: ensure container/parent still valid before insertion
       if (!parent.contains(container) || !activeCaseViewElement.contains(parent)) {
-          console.warn('[Awin Helper Inject] Injection failed: Target container/parent detached or no longer in active view before insertion.');
+          console.log('[Awin Helper Inject] Injection failed: Target container/parent detached or no longer in active view before insertion.');
           return false;
       }
       parent.insertBefore(panel, container);
@@ -307,6 +300,12 @@ export function injectCasePanelOnce(mid) {
       console.error('[Awin Helper Inject] Error during panel insertion:', e);
       return false;
   }
+}
+
+// False only when the active case view is on screen without the panel (Lightning re-rendered it away)
+export function hasCasePanel() {
+  const viewEl = document.querySelector(ACTIVE_VIEW_SEL);
+  return !viewEl || !!viewEl.querySelector(`#${PANEL_ID}`);
 }
 
 // Removes the panel (and its document-level listeners). Returns true if a panel was removed.

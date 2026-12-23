@@ -6,7 +6,7 @@
 // Category labels only: the tab URL is classified here and never returned or sent.
 
 // TECH_CONFIG keys that are not e-commerce platforms
-const AWH_NON_PLATFORM_KEYS = ["awc", "consent", "launch", "gtm", "gtSS", "tealium"];
+const AWH_NON_PLATFORM_KEYS = ["awc", "consent", "launch", "gtm", "gtSS", "tealium", "otherNetworks"];
 
 // TECH_CONFIG key -> tag_manager value
 const AWH_TAG_MANAGER_MAP = { gtm: "gtm", gtSS: "gtm_ss", tealium: "tealium", launch: "adobe_launch" };

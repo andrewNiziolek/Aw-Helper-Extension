@@ -334,6 +334,9 @@ body {
   margin: 0 0 6px 34px;
 }
 
+.awCookies + .dockRow,
+.dockSubRow + .dockRow { border-top: 1px solid var(--border-subtle); } /* .has-sub drops its own line */
+
 .inner-card #myShopifyText {
   display: inline-flex;
   align-items: center;
